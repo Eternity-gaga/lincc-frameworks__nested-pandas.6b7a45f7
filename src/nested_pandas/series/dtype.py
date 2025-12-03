@@ -109,7 +109,8 @@ class NestedDtype(ExtensionDtype):
         return cls.from_fields(fields)
 
     # ArrowDtype would return None so we do
-    def _get_common_dtype(self, dtypes: list) -> None:
+    def _get_common_dtype(self, dtypes: list) ->None:
+        """Get common dtype is not supported for NestedDtype, returns None"""
         return None
 
     # Optional methods #
