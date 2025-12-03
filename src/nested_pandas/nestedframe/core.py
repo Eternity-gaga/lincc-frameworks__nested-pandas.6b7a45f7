@@ -135,15 +135,39 @@ class NestedFrame(pd.DataFrame):
 
         return html_repr
 
-    def _parse_hierarchical_components(self, delimited_path: str, delimiter: str = ".") -> list[str]:
+    def _parse_hierarchical_components(self, delimited_path: str, delimiter:
+        str='.') ->list[str]:
         """
         Given a string that may be a delimited path, parse it into its components,
         respecting backticks that are used to protect component names that may contain the delimiter.
         """
-        aliases = getattr(self, "_aliases", None)
-        if aliases is None:
-            delimited_path, aliases = _identify_aliases(delimited_path)
-        return [aliases.get(x, x) for x in delimited_path.split(delimiter)]
+        components = []
+        current_component = []
+        in_quotes = False
+        escape_next = False
+    
+        for char in delimited_path:
+            if escape_next:
+                current_component.append(char)
+                escape_next = False
+            elif char == '\\':
+                escape_next = True
+            elif char == '`':
+                in_quotes = not in_quotes
+            elif char == delimiter and not in_quotes:
+                if current_component:
+                    components.append(''.join(current_component))
+                    current_component = []
+            else:
+                current_component.append(char)
+    
+        if in_quotes:
+            raise ValueError("Unclosed backtick in path")
+    
+        if current_component:
+            components.append(''.join(current_component))
+    
+        return components
 
     def _is_known_hierarchical_column(self, components: list[str] | str) -> bool:
         """Determine whether a string is a known hierarchical column name"""
