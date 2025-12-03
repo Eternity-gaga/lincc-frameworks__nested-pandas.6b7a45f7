@@ -217,10 +217,8 @@ def _identify_aliases(expr: str) -> tuple[str, dict[str, str]]:
     expression and a dictionary of aliases, where the keys are
     clean aliases to the original names.
     """
-    aliases = {}
 
     def sub_and_alias(match):
-        original = match.group(0)[1:-1]  # remove backticks
         alias = clean_column_name(original)
         if alias != original:
             aliases[alias] = original
