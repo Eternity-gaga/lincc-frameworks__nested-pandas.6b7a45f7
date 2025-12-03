@@ -110,8 +110,6 @@ class _NestResolver(dict):
     def __getitem__(self, item):
         top_nest = item if "." not in item else item.split(".")[0].strip()
         if not super().__contains__(top_nest):
-            if top_nest not in self._outer.nested_columns:
-                raise KeyError(f"Unknown nest {top_nest}")
             self._initialize_column_resolver(top_nest, self._outer)
         return super().__getitem__(top_nest)
 
@@ -191,10 +189,6 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
         return {}
     sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
     result: dict[str, list] = {}
-    for source in sources:
-        child = _subexprs_by_nest(parents, source)
-        for k, v in child.items():
-            result.setdefault(k, []).append(v)
     # After a complete traversal across sources, check for any necessary splits.
     # If it's homogenous, move the split-node up the tree.
     if len(result) == 1:

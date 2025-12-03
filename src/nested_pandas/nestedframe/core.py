@@ -24,7 +24,7 @@ pd.set_option("display.max_rows", 30)
 pd.set_option("display.min_rows", 5)
 
 
-class NestedFrame(pd.DataFrame):
+class NestedFrame():
     """A Pandas Dataframe extension with support for nested structure.
 
     See https://pandas.pydata.org/docs/development/extending.html#subclassing-pandas-data-structures
@@ -83,10 +83,6 @@ class NestedFrame(pd.DataFrame):
         # Nested Column Formatting
         # first cell shows the nested df header and a preview row
         def repack_first_cell(chunk):
-            # If the chunk is None, just return None
-            # Means that the column labels will not be shown
-            if chunk is None:
-                return None
             # Render header separately to keep data aligned
             output = chunk.head(0).to_html(
                 max_rows=0, max_cols=5, show_dimensions=False, index=False, header=True
