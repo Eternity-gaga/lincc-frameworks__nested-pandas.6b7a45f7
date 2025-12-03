@@ -97,10 +97,25 @@ class NestedFrame(pd.DataFrame):
 
         # remaining cells show only a preview row
         def repack_row(chunk):
-            # If the chunk is None, just return None
+            """Format a preview row of a nested DataFrame for HTML representation
+    
+            Parameters
+            ----------
+            chunk : pd.DataFrame
+                A row of the nested DataFrame to be formatted
+        
+            Returns
+            -------
+            str
+                HTML string showing a preview of the row's data
+            """
             if chunk is None:
                 return None
-            return chunk.to_html(max_rows=1, max_cols=5, show_dimensions=True, index=False, header=False)
+            # Get first row and convert to HTML without header
+            output = chunk.head(1).to_html(
+                max_rows=1, max_cols=5, show_dimensions=False, index=False, header=False
+            )
+            return output
 
         # replace index to ensure proper behavior for duplicate index values
         index_values = self.index
