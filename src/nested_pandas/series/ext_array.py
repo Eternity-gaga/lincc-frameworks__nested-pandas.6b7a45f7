@@ -977,7 +977,8 @@ class NestedExtensionArray(ExtensionArray):
 
         self._replace_chunked_array(chunked_array, validate=True)
 
-    def fill_field_lists(self, field: str, value: ArrayLike, *, keep_dtype: bool = False) -> None:
+    def fill_field_lists(self, field: str, value: ArrayLike, *, keep_dtype:
+        bool=False) ->None:
         """Fill list-arrays with values from the input array
 
         The input value array must have as many elements as the array, e.g.
@@ -999,18 +1000,37 @@ class NestedExtensionArray(ExtensionArray):
             field will be kept. If False, the dtype of the field will be
             inferred from the input value.
         """
-        if np.ndim(value) == 0:
-            raise ValueError(
-                "The input array must be 1-dimensional, please use NestedExtenstionArray.set_flat_field() or"
-                " .nest.with_flat_field() for scalars"
-            )
-        if np.size(value) != len(self):
-            raise ValueError("The length of the input array must be equal to the length of the series")
-        if isinstance(value, (pa.ChunkedArray, pa.Array)):
-            value = pa.compute.take(value, self.get_list_index())
+        if keep_dtype:
+            if field not in self.field_names:
+                raise ValueError(
+                    "If keep_dtype is True, the field must exist in the series. "
+                    f"Got: {field}, available: {self.field_names}"
+                )
+            pa_type = self._chunked_array.chunk(0).field(field).type.value_type
         else:
-            value = np.repeat(value, self.list_lengths)
-        return self.set_flat_field(field, value, keep_dtype=keep_dtype)
+            pa_type = None
+
+        value = np.asarray(value)
+        if len(value) != len(self):
+            raise ValueError("Length of values must match length of array")
+
+        # Get list lengths and repeat values accordingly
+        list_lengths = self.list_lengths
+        repeated_values = np.repeat(value, list_lengths)
+
+        # Create new list array
+        try:
+            flat_array = pa.array(repeated_values, from_pandas=True, type=pa_type)
+        except (ValueError, TypeError) as e:
+            raise TypeError(
+                f"New values must be convertible to the existing element pyarrow type, {pa_type}. "
+                "If you want to replace field with values of a new type, use keep_dtype=False"
+            ) from e
+
+        list_array = pa.ListArray.from_arrays(values=flat_array, offsets=self.list_offsets)
+
+        # Update the field
+        self.set_list_field(field, list_array, keep_dtype=keep_dtype)
 
     def pop_fields(self, fields: Iterable[str]):
         """Delete fields from the struct array
