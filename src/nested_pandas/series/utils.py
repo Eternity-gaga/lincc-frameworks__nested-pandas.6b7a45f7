@@ -108,7 +108,8 @@ def transpose_struct_list_type(t: pa.StructType) -> pa.ListType:
     return list_type
 
 
-def transpose_struct_list_array(array: pa.StructArray, validate: bool = True) -> pa.ListArray:
+def transpose_struct_list_array(array: pa.StructArray, validate: bool=True
+    ) ->pa.ListArray:
     """Converts a struct-array of lists into a list-array of structs.
 
     Parameters
@@ -127,13 +128,23 @@ def transpose_struct_list_array(array: pa.StructArray, validate: bool = True) ->
     if validate:
         validate_struct_list_array_for_equal_lengths(array)
 
-    # Since we know that all lists have the same length, we can use the first list to get offsets
-    offsets = array.field(0).offsets
-    struct_flat_array = pa.StructArray.from_arrays(
-        [field.values for field in array.flatten()],
-        names=array.type.names,
+    # Get the offsets from the first list field (all should be same after validation)
+    offsets = array.field(array.type[0].name).offsets
+    
+    # Collect all the flattened values from each list field
+    value_arrays = []
+    for field in array.type:
+        list_array = array.field(field.name)
+        value_arrays.append(list_array.values)
+    
+    # Create struct array from the flattened values
+    struct_values = pa.StructArray.from_arrays(
+        value_arrays,
+        names=[field.name for field in array.type]
     )
-    return pa.ListArray.from_arrays(offsets, struct_flat_array)
+    
+    # Create new list array using the original offsets and the struct values
+    return pa.ListArray.from_arrays(offsets, struct_values)
 
 
 def transpose_list_struct_type(t: pa.ListType) -> pa.StructType:
