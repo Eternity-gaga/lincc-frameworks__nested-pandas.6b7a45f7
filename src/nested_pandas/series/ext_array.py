@@ -718,7 +718,10 @@ class NestedExtensionArray(ExtensionArray):
     @property
     def chunked_list_struct_array(self) -> pa.ChunkedArray:
         """Chunked list-struct view over the extension array"""
-        return self._list_array
+        list_chunks = []
+        for struct_chunk in self._chunked_array.iterchunks():
+            list_chunks.append(transpose_struct_list_array(struct_chunk, validate=False))
+        return pa.chunked_array(list_chunks)
 
     @staticmethod
     def _validate(array: pa.ChunkedArray) -> None:
@@ -885,6 +888,8 @@ class NestedExtensionArray(ExtensionArray):
         # TODO: optimize for the case when the input is a pa.ChunkedArray
 
         if keep_dtype:
+            pa_type = None
+        else:
             if field not in self.field_names:
                 raise ValueError(
                     "If keep_dtype is True, the field must exist in the series. "
@@ -892,8 +897,6 @@ class NestedExtensionArray(ExtensionArray):
                 )
             # Get the current element type of list-array
             pa_type = self._chunked_array.chunk(0).field(field).type.value_type
-        else:
-            pa_type = None
 
         if np.ndim(value) == 0:
             value = np.repeat(value, self.flat_length)
