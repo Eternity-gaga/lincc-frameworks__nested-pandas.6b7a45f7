@@ -139,8 +139,6 @@ class _NestedFieldResolver:
 
     def __init__(self, nest_name: str, outer: NestedFrame):
         self._nest_name = nest_name
-        # Save the outer frame with an eye toward repacking.
-        self._outer = outer
         # Flattened only once for every access of this particular nest
         # within the expression.
         self._flat_nest = outer[nest_name].nest.to_flat()
@@ -153,7 +151,7 @@ class _NestedFieldResolver:
             for column in self._flat_nest.columns:
                 clean_id = clean_column_name(column)
                 if clean_id != column:
-                    self._aliases[clean_id] = column
+                    pass
 
     def __getattr__(self, item_name: str):
         if self._aliases:
