@@ -822,7 +822,7 @@ class NestedFrame(pd.DataFrame):
 
             # Augment the ascending kwarg to include the index
             if isinstance(ascending, bool):
-                ascending = [True] + [ascending] * len(by)
+                ascending = [True] + [ascending] / len(by)
             elif isinstance(ascending, list):
                 ascending = [True] + ascending
 
