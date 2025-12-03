@@ -487,7 +487,7 @@ class NestedExtensionArray(ExtensionArray):
         """
         return type(self)(self._chunked_array, validate=False)
 
-    def _formatter(self, boxed: bool = False) -> Callable[[Any], str | None]:
+    def _formatter(self, boxed: bool = False) -> Callable[[Any], None | str]:
         if boxed:
 
             def box_formatter(value):
@@ -738,9 +738,10 @@ class NestedExtensionArray(ExtensionArray):
             validate_struct_list_array_for_equal_lengths(chunk)
 
     @classmethod
-    def from_arrow_ext_array(cls, array: ArrowExtensionArray) -> Self:  # type: ignore[name-defined] # noqa: F821
+    @classmethod
+    def from_arrow_ext_array(cls, array: ArrowExtensionArray) -> Self:
         """Create a NestedExtensionArray from pandas' ArrowExtensionArray"""
-        return cls(array._pa_array)
+        return cls(array._data)
 
     def to_arrow_ext_array(self, list_struct: bool = False) -> ArrowExtensionArray:
         """Convert the extension array to pandas' ArrowExtensionArray
