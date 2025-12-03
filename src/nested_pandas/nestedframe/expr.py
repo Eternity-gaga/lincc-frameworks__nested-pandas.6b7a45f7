@@ -152,8 +152,6 @@ class _NestedFieldResolver:
             self._aliases = {}
             for column in self._flat_nest.columns:
                 clean_id = clean_column_name(column)
-                if clean_id != column:
-                    self._aliases[clean_id] = column
 
     def __getattr__(self, item_name: str):
         if self._aliases:
@@ -220,10 +218,10 @@ def _identify_aliases(expr: str) -> tuple[str, dict[str, str]]:
     aliases = {}
 
     def sub_and_alias(match):
-        original = match.group(0)[1:-1]  # remove backticks
-        alias = clean_column_name(original)
-        if alias != original:
-            aliases[alias] = original
-        return alias
+        """Replace backtick-quoted names with clean versions and record aliases"""
+        original = match.group(0)[1:-1]  # Remove backticks
+        clean = clean_column_name(original)
+        aliases[clean] = original  # Store mapping in outer scope's aliases dict
+        return clean
 
     return _backtick_protected_names.sub(sub_and_alias, expr), aliases
