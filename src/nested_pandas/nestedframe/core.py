@@ -43,7 +43,9 @@ class NestedFrame(pd.DataFrame):
     _metadata = ["_aliases"]
 
     @property
-    def _constructor(self) -> Self:  # type: ignore[name-defined] # noqa: F821
+    @property
+    def _constructor(self) ->Self:
+        """Returns the constructor for the NestedFrame class"""
         return NestedFrame
 
     @property
