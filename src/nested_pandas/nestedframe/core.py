@@ -157,13 +157,18 @@ class NestedFrame(pd.DataFrame):
             return nested_name in self.all_columns[base_name]
         return False
 
-    def _is_known_column(self, components: list[str] | str) -> bool:
+    def _is_known_column(self, components: (list[str] | str)) ->bool:
         """Determine whether a list of field components describes a known column name"""
         if isinstance(components, str):
             components = self._parse_hierarchical_components(components)
-        if ".".join(components) in self.columns:
-            return True
-        return self._is_known_hierarchical_column(components)
+        if len(components) == 1:
+            return components[0] in self.columns
+        if len(components) > 1:
+            base_name = components[0]
+            if base_name in self.nested_columns:
+                nested_name = ".".join(components[1:])
+                return nested_name in self.all_columns[base_name]
+        return False
 
     def __getitem__(self, item):
         """Adds custom __getitem__ behavior for nested columns"""
@@ -593,17 +598,6 @@ class NestedFrame(pd.DataFrame):
             if isinstance(subset, str):
                 subset = [subset]
 
-            for col in subset:
-                # Without a ".", always assume base layer
-                if "." not in col:
-                    subset_target.append("base")
-                else:
-                    layer, col = col.split(".")
-                    if layer in nested_cols:
-                        subset_target.append(layer)
-                    else:
-                        raise ValueError(f"layer '{layer}' not found in the base columns")
-
             # Check for 1 target
             subset_target = np.unique(subset_target)
             if len(subset_target) > 1:  # prohibit multi-target operations
@@ -884,8 +878,6 @@ class NestedFrame(pd.DataFrame):
         >>>    return {"sum_col1": sum(col1), "sum_col2": sum(col2)}
 
         """
-        # Parse through the initial args to determine the columns to apply the function to
-        requested_columns = []
         for arg in args:
             # Stop when we reach an argument that is not a valid column, as we assume
             # that the remaining args are extra arguments to the function
@@ -894,7 +886,6 @@ class NestedFrame(pd.DataFrame):
             components = self._parse_hierarchical_components(arg)
             if not self._is_known_column(components):
                 break
-            layer = "base" if len(components) < 2 else components[0]
             col = components[-1]
             requested_columns.append((layer, col))
 
@@ -906,8 +897,6 @@ class NestedFrame(pd.DataFrame):
         extra_args: tuple[Any, ...] = ()  # empty tuple to make mypy happy
         if len(requested_columns) < len(args):
             extra_args = args[len(requested_columns) :]
-
-        iterators = []
         for layer, col in requested_columns:
             if layer == "base":
                 iterators.append(self[col])
