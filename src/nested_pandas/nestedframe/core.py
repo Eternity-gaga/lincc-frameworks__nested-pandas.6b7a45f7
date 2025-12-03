@@ -165,33 +165,6 @@ class NestedFrame(pd.DataFrame):
             return True
         return self._is_known_hierarchical_column(components)
 
-    def __getitem__(self, item):
-        """Adds custom __getitem__ behavior for nested columns"""
-
-        if not isinstance(item, str):
-            return super().__getitem__(item)
-
-        # Preempt the nested check if the item is a base column, with or without
-        # dots and backticks.
-        if item in self.columns:
-            return super().__getitem__(item)
-        components = self._parse_hierarchical_components(item)
-        # One more check on the entirety of the item name, in case backticks were used
-        # (even if they weren't necessary).
-        cleaned_item = ".".join(components)
-        if cleaned_item in self.columns:
-            return super().__getitem__(cleaned_item)
-
-        # If a nested column name is passed, return a flat series for that column
-        # flat series is chosen over list series for utility
-        # e.g. native ability to do something like ndf["nested.a"] + 3
-        if self._is_known_hierarchical_column(components):
-            nested = components[0]
-            field = ".".join(components[1:])
-            return self[nested].nest.get_flat_series(field)
-        else:
-            raise KeyError(f"Column '{cleaned_item}' not found in nested columns or base columns")
-
     def __setitem__(self, key, value):
         """Adds custom __setitem__ behavior for nested columns"""
         components = self._parse_hierarchical_components(key)
@@ -620,11 +593,11 @@ class NestedFrame(pd.DataFrame):
         target = "base"
         if on_nested and subset_target:
             if on_nested != subset_target:
+                target = subset_target
+            else:
                 raise ValueError(
                     f"Provided on_nested={on_nested}, but subset columns are from {subset_target}. Make sure these are aligned or just use subset."  # noqa
                 )
-            else:
-                target = subset_target
         elif on_nested:
             target = str(on_nested)
         elif subset_target:
@@ -887,10 +860,6 @@ class NestedFrame(pd.DataFrame):
         # Parse through the initial args to determine the columns to apply the function to
         requested_columns = []
         for arg in args:
-            # Stop when we reach an argument that is not a valid column, as we assume
-            # that the remaining args are extra arguments to the function
-            if not isinstance(arg, str):
-                break
             components = self._parse_hierarchical_components(arg)
             if not self._is_known_column(components):
                 break
@@ -916,50 +885,3 @@ class NestedFrame(pd.DataFrame):
 
         results = [func(*cols, *extra_args, **kwargs) for cols in zip(*iterators)]
         return NestedFrame(results, index=self.index)
-
-    def to_parquet(self, path, by_layer=False, **kwargs) -> None:
-        """Creates parquet file(s) with the data of a NestedFrame, either
-        as a single parquet file where each nested dataset is packed into its
-        own column or as an individual parquet file for each layer.
-
-        Note that here we always opt to use the pyarrow engine for writing
-        parquet files.
-
-        Parameters
-        ----------
-        path : str
-            The path to the parquet file to be written if 'by_layer' is False.
-            If 'by_layer' is True, this should be the path to an existing.
-        by_layer : bool, default False
-            If False, writes the entire NestedFrame to a single parquet file.
-
-            If True, writes each layer to a separate parquet file within the
-            directory specified by path. The filename for each outputted file will
-            be named after its layer and then the ".parquet" extension.
-            For example for the base layer this is always "base.parquet".
-        kwargs : keyword arguments, optional
-            Keyword arguments to pass to the function.
-
-        Returns
-        -------
-        None
-        """
-        if not by_layer:
-            # We just defer to the pandas to_parquet method if we're not writing by layer
-            # or there is only one layer in the NestedFrame.
-            super().to_parquet(path, engine="pyarrow", **kwargs)
-        else:
-            # If we're writing by layer, path must be an existing directory
-            if not os.path.isdir(path):
-                raise ValueError("The provided path must be an existing directory if by_layer=True")
-
-            # Write the base layer to a parquet file
-            base_frame = self.drop(columns=self.nested_columns, inplace=False)
-            base_frame.to_parquet(os.path.join(path, "base.parquet"), by_layer=False, **kwargs)
-
-            # Write each nested layer to a parquet file
-            for layer in self.all_columns:
-                if layer != "base":
-                    path_layer = os.path.join(path, f"{layer}.parquet")
-                    self[layer].nest.to_flat().to_parquet(path_layer, engine="pyarrow", **kwargs)
-        return None
