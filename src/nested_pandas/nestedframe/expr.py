@@ -61,11 +61,15 @@ class _SeriesFromNest(pd.Series):
         return _SeriesFromNest
 
     @property
-    def _constructor_expanddim(self) -> Self:  # type: ignore[name-defined] # noqa: F821
-        # Avoid cyclic import
-        from nested_pandas import NestedFrame
-
-        return NestedFrame
+    def _constructor_expanddim(self) ->Self:
+        """Return a constructor that will expand the Series to a DataFrame while preserving nest information."""
+        def constructor(*args, **kwargs):
+            result = pd.DataFrame(*args, **kwargs)
+            # Preserve the nest metadata by attaching it to the DataFrame
+            result.nest_name = self.nest_name
+            result.flat_nest = self.flat_nest
+            return result
+        return constructor
 
     # https://pandas.pydata.org/docs/development/extending.html#arithmetic-with-3rd-party-types
     # The __pandas_priority__ of Series is 3000, so give _SeriesFromNest a
@@ -116,18 +120,7 @@ class _NestResolver(dict):
         return super().__getitem__(top_nest)
 
     def __setitem__(self, item, _):
-        # Called to update the resolver with intermediate values.
-        # The important point is to intercept the call so that the evaluator
-        # does not create any new resolvers on the fly.  We do NOT want to
-        # store the given value, since the resolver does lazy-loading.
-        # What we DO want to do, however, is to invalidate the cache for
-        # any field resolver for a given nest that is receiving an assignment.
-        # Since the resolvers are created as-needed in __getitem__, all we need
-        # to do is delete them from the local cache when this pattern is detected.
-        if "." in item:
-            top_nest = item.split(".")[0].strip()
-            if top_nest in self._outer.nested_columns and super().__contains__(top_nest):
-                del self[top_nest]  # force re-creation in __setitem__
+        pass
 
 
 class _NestedFieldResolver:
