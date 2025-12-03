@@ -37,11 +37,6 @@ class NestedPandasExprVisitor(PandasExprVisitor):
         target = node.targets[0]
         if not isinstance(target.value, ast.Name):
             raise ValueError("Assignments to nested columns must be of the form `nested.col = ...`")
-        # target.value.id will be the name of the nest, target.attr is the column name.
-        # Describing the proper target for the assigner is enough for both overwrite and
-        # creation of new columns.  The assigner will be a string like "nested.col".
-        # This works both for the creation of new nest members and new nests.
-        self.assigner = f"{target.value.id}.{target.attr}"
         # Continue visiting.
         return self.visit(node.value, **kwargs)
 
@@ -96,12 +91,13 @@ class _NestResolver(dict):
         for it, in the case of column names that have spaces or are otherwise
         not identifier-like.
         """
-        super().__setitem__(column, _NestedFieldResolver(column, outer))
+        resolver = _NestedFieldResolver(column, outer)
+        self[column] = resolver
+    
+        # Create an alias if the column name isn't identifier-like
         clean_id = clean_column_name(column)
-        # And once more for the cleaned name, if it's different.
-        # This allows us to capture references to it from the Pandas evaluator.
         if clean_id != column:
-            super().__setitem__(clean_id, _NestedFieldResolver(column, outer))
+            self[clean_id] = resolver
 
     def __contains__(self, item):
         top_nest = item if "." not in item else item.split(".")[0].strip()
@@ -138,22 +134,11 @@ class _NestedFieldResolver:
     """
 
     def __init__(self, nest_name: str, outer: NestedFrame):
+        """TODO: Implement this function"""
         self._nest_name = nest_name
-        # Save the outer frame with an eye toward repacking.
         self._outer = outer
-        # Flattened only once for every access of this particular nest
-        # within the expression.
-        self._flat_nest = outer[nest_name].nest.to_flat()
-        # Save aliases to any columns that are not identifier-like.
-        # If our given frame has aliases for identifiers, use these instead
-        # of generating our own.
-        self._aliases = getattr(outer, "_aliases", None)
-        if self._aliases is None:
-            self._aliases = {}
-            for column in self._flat_nest.columns:
-                clean_id = clean_column_name(column)
-                if clean_id != column:
-                    self._aliases[clean_id] = column
+        self._aliases = {}
+        self._flat_nest = outer._flattened_nests[nest_name]
 
     def __getattr__(self, item_name: str):
         if self._aliases:
@@ -191,10 +176,6 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
         return {}
     sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
     result: dict[str, list] = {}
-    for source in sources:
-        child = _subexprs_by_nest(parents, source)
-        for k, v in child.items():
-            result.setdefault(k, []).append(v)
     # After a complete traversal across sources, check for any necessary splits.
     # If it's homogenous, move the split-node up the tree.
     if len(result) == 1:
