@@ -179,9 +179,34 @@ def replace_with_mask(array: pa.ChunkedArray, mask: pa.BooleanArray, value: pa.A
     return pa.compute.if_else(mask, broadcast_value, array)
 
 
-def convert_df_to_pa_scalar(df: pd.DataFrame, *, pa_type: pa.DataType | None) -> pa.Scalar:
-    d = {column: series.values for column, series in df.to_dict("series").items()}
-    return pa.scalar(d, type=pa_type, from_pandas=True)
+def convert_df_to_pa_scalar(df: pd.DataFrame, *, pa_type: (pa.DataType | None)
+    ) ->pa.Scalar:
+    """Convert a pandas DataFrame to a PyArrow struct scalar containing list scalars.
+    
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The DataFrame to convert
+    pa_type : pa.DataType or None
+        The target PyArrow data type. If None, the type will be inferred.
+        
+    Returns
+    -------
+    pa.Scalar
+        A PyArrow struct scalar containing list scalars for each column
+    """
+    if df.empty or df is None or df is pd.NA:
+        return pa.scalar(None, type=pa_type, from_pandas=True)
+    
+    fields = {}
+    for col in df.columns:
+        # Convert each column to a list scalar
+        arr = pa.array(df[col])
+        fields[col] = pa.scalar(arr)
+    
+    # Create a struct scalar from the fields
+    scalar = pa.scalar(fields, type=pa_type)
+    return scalar
 
 
 class NestedExtensionArray(ExtensionArray):
