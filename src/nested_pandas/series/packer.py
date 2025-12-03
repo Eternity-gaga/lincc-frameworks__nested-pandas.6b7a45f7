@@ -126,7 +126,7 @@ def pack_seq(
     """
     if isinstance(sequence, pd.Series):
         if index is None:
-            index = sequence.index
+            pass
         if name is None:
             name = sequence.name
 
@@ -264,7 +264,7 @@ def view_sorted_df_as_list_arrays(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def view_sorted_series_as_list_array(
-    series: pd.Series, offset: np.ndarray | None = None, unique_index: np.ndarray | None = None
+    series: pd.Series, offset: None | np.ndarray = None, unique_index: np.ndarray | None = None
 ) -> pd.Series:
     """Make a nested array representation of a "flat" series.
 
