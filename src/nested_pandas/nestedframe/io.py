@@ -12,13 +12,10 @@ from pandas._typing import (
 from .core import NestedFrame
 
 
-def read_parquet(
-    data: FilePath | ReadBuffer[bytes],
-    to_pack: dict | None = None,
-    columns: list[str] | None = None,
-    pack_columns: dict | None = None,
-    dtype_backend: DtypeBackend | lib.NoDefault = lib.no_default,
-) -> NestedFrame:
+def read_parquet(data: (FilePath | ReadBuffer[bytes]), to_pack: (dict |
+    None)=None, columns: (list[str] | None)=None, pack_columns: (dict |
+    None)=None, dtype_backend: (DtypeBackend | lib.NoDefault)=lib.no_default
+    ) ->NestedFrame:
     """
     Load a parquet object from a file path and load a set of other
     parquet objects to pack into the resulting NestedFrame.
@@ -63,15 +60,22 @@ def read_parquet(
     -------
     NestedFrame
     """
-
-    df = NestedFrame(pd.read_parquet(data, engine="pyarrow", columns=columns, dtype_backend=dtype_backend))
-    if to_pack is None:
-        return df
-    for pack_key in to_pack:
-        col_subset = pack_columns.get(pack_key, None) if pack_columns is not None else None
-        packed = pd.read_parquet(
-            to_pack[pack_key], engine="pyarrow", columns=col_subset, dtype_backend=dtype_backend
-        )
-        df = df.add_nested(packed, pack_key)
-
-    return df
+    # Read the main parquet file
+    df = pd.read_parquet(data, columns=columns, dtype_backend=dtype_backend)
+    
+    # If to_pack is provided, read and pack each additional parquet file
+    if to_pack is not None:
+        for col_name, file_path in to_pack.items():
+            # Get the columns to read for this packed file if specified
+            cols_to_read = None
+            if pack_columns is not None and col_name in pack_columns:
+                cols_to_read = pack_columns[col_name]
+            
+            # Read the packed parquet file
+            packed_df = pd.read_parquet(file_path, columns=cols_to_read, dtype_backend=dtype_backend)
+            
+            # Add the packed data as a column to the main dataframe
+            df[col_name] = packed_df
+    
+    # Convert the dataframe to a NestedFrame and return
+    return NestedFrame(df)
