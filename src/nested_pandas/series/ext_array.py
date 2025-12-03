@@ -491,28 +491,18 @@ class NestedExtensionArray(ExtensionArray):
         if boxed:
 
             def box_formatter(value):
-                if value is pd.NA:
-                    return str(pd.NA)
-                # Select first few rows
-                df = value.iloc[:NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW]
-                # Format to strings using Pandas default formatters
-
-                def format_series(series):
-                    if is_float_dtype(series.dtype):
-                        # Format with the default Pandas formatter and strip white-spaces it adds
-                        return pd.Series(format_array(series.to_numpy(), None)).str.strip()
-                    # Convert to string, add extra quotes for strings
-                    return series.apply(repr)
-
-                def format_row(row):
-                    return ", ".join(f"{name}: {value}" for name, value in zip(row.index, row))
-
-                # Format series to strings
-                df = df.apply(format_series, axis=0)
-                str_rows = "; ".join(f"{{{format_row(row)}}}" for _index, row in df.iterrows())
-                if len(value) <= NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW:
-                    return f"[{str_rows}]"
-                return f"[{str_rows}; …] ({len(value)} rows)"
+                """Format a value for display in a boxed context (like DataFrame repr)"""
+                if value is None or value is pd.NA:
+                    return "NA"
+                if isinstance(value, _DataFrameWrapperForRepresentation):
+                    # Get the nested dataframe
+                    df = value.__internal_nested_df
+                    # Format with limited rows
+                    if len(df) > NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW:
+                        df = df.head(NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW)
+                    return f"nested_df({len(value)} rows)\n{df.to_string()}"
+                # Fall back to default formatting
+                return format_array(np.asarray([value]), formatter=None)[0]
 
             return box_formatter
         return repr
