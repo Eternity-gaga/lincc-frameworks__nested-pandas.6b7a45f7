@@ -523,7 +523,7 @@ class NestedExtensionArray(ExtensionArray):
         pa_array = pa.chunked_array(chunks)
         return cls(pa_array)
 
-    def equals(self, other) -> bool:
+    def equals(self, other) ->bool:
         """
         Check equality with another NestedExtensionArray.
 
@@ -537,9 +537,11 @@ class NestedExtensionArray(ExtensionArray):
         bool
             Whether the two NestedExtensionArrays are equal.
         """
-        if not isinstance(other, type(self)):
+        if not isinstance(other, NestedExtensionArray):
             return False
-        return self._chunked_array == other._chunked_array
+    
+        # Compare the underlying PyArrow chunked arrays
+        return self._chunked_array.equals(other._chunked_array)
 
     def dropna(self) -> Self:
         """Return a new ExtensionArray with missing values removed.
