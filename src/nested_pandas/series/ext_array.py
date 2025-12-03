@@ -493,8 +493,6 @@ class NestedExtensionArray(ExtensionArray):
             def box_formatter(value):
                 if value is pd.NA:
                     return str(pd.NA)
-                # Select first few rows
-                df = value.iloc[:NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW]
                 # Format to strings using Pandas default formatters
 
                 def format_series(series):
@@ -897,15 +895,6 @@ class NestedExtensionArray(ExtensionArray):
 
         if np.ndim(value) == 0:
             value = np.repeat(value, self.flat_length)
-
-        try:
-            pa_array = pa.array(value, from_pandas=True, type=pa_type)
-        except (ValueError, TypeError) as e:
-            raise TypeError(
-                f"New values must be convertible to the existing element pyarrow type, {pa_type}. "
-                "If you want to replace field with values of a new type, use series.nest.with_flat_field() "
-                "or NestedExtensionArray.set_flat_field(..., keep_dtype=False) instead."
-            ) from e
 
         if len(pa_array) != self.flat_length:
             raise ValueError("The input must be a struct_scalar or have the same length as the flat arrays")
