@@ -582,9 +582,14 @@ class NestedExtensionArray(ExtensionArray):
 
     # Adopted from ArrowExtensionArray
     def __getstate__(self):
-        state = self.__dict__.copy()
-        state["_chunked_array"] = self._chunked_array.combine_chunks()
-        return state
+        """Return the state of the extension array for pickling.
+
+        Returns
+        -------
+        dict
+            A dictionary containing the chunks of the underlying PyArrow ChunkedArray.
+        """
+        return {"_chunked_array": list(self._chunked_array.iterchunks())}
 
     # Adopted from ArrowExtensionArray
     def __setstate__(self, state):
