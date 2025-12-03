@@ -236,7 +236,7 @@ class NestSeriesAccessor(Mapping):
         new_array.pop_fields(field)
         return pd.Series(new_array, copy=False, index=self._series.index, name=self._series.name)
 
-    def query_flat(self, query: str) -> pd.Series:
+    def query_flat(self, query: str) ->pd.Series:
         """Query the flat arrays with a boolean expression
 
         Currently, it will remove empty rows from the output series.
@@ -252,13 +252,35 @@ class NestSeriesAccessor(Mapping):
         pd.Series
             The filtered series.
         """
-        flat = self.to_flat().query(query)
-
-        if len(flat) == 0:
-            return pd.Series(
-                [], dtype=self._series.dtype, index=pd.Index([], dtype=flat.index.dtype, name=flat.index.name)
-            )
-        return pack_sorted_df_into_struct(flat)
+        # Get flat DataFrame with all fields
+        flat_df = self.to_flat()
+    
+        # Apply query to filter rows
+        filtered_df = flat_df.query(query)
+    
+        if len(filtered_df) == 0:
+            # Return empty series with same dtype if no rows match
+            return pd.Series([], dtype=self._series.dtype, index=pd.Index([], name=self._series.index.name))
+    
+        # Get the original index values for the filtered rows
+        filtered_index = filtered_df.index.get_level_values(0)
+    
+        # Group by original index and convert to list arrays
+        grouped = filtered_df.groupby(filtered_index)
+        list_df = grouped.agg(list)
+    
+        # Pack the filtered data back into a nested structure
+        struct_array = pack_sorted_df_into_struct(list_df)
+    
+        # Create new index with only the groups that had matching rows
+        new_index = self._series.index[list_df.index]
+    
+        return pd.Series(
+            struct_array,
+            index=new_index,
+            name=self._series.name,
+            dtype=NestedDtype.from_fields(list_df.columns)
+        )
 
     def get_flat_index(self) -> pd.Index:
         """Index of the flat arrays"""
