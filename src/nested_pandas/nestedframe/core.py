@@ -733,18 +733,8 @@ class NestedFrame(pd.DataFrame):
             return None
         return new_df
 
-    def sort_values(
-        self,
-        by,
-        *,
-        axis=0,
-        ascending=True,
-        inplace=False,
-        kind="quicksort",
-        na_position="last",
-        ignore_index=False,
-        key=None,
-    ):
+    def sort_values(self, by, *, axis=0, ascending=True, inplace=False, kind=
+        'quicksort', na_position='last', ignore_index=False, key=None):
         """
         Sort by the values along either axis.
 
@@ -781,26 +771,17 @@ class NestedFrame(pd.DataFrame):
         DataFrame or None
             DataFrame with sorted values if inplace=False, None otherwise.
         """
-
-        # Resolve target layer
-        target = []
+        if axis != 0:
+            raise ValueError("Only axis=0 is supported for NestedFrame")
+    
         if isinstance(by, str):
             by = [by]
-        # Check "by" columns for hierarchical references
-        for col in by:
-            if self._is_known_hierarchical_column(col):
-                target.append(col.split(".")[0])
-            else:
-                target.append("base")
-
-        # Ensure one target layer, preventing multi-layer operations
-        target = np.unique(target)
-        if len(target) > 1:
-            raise ValueError("Queries cannot target multiple structs/layers, write a separate query for each")
-        target = str(target[0])
-
-        # Apply pandas sort_values
-        if target == "base":
+    
+        # Check if we're sorting by any nested columns
+        has_nested = any('.' in col for col in by)
+    
+        if not has_nested:
+            # If no nested columns, just use pandas' sort_values
             return super().sort_values(
                 by=by,
                 axis=axis,
@@ -809,41 +790,54 @@ class NestedFrame(pd.DataFrame):
                 kind=kind,
                 na_position=na_position,
                 ignore_index=ignore_index,
-                key=key,
+                key=key
             )
-        else:  # target is a nested column
-            target_flat = self[target].nest.to_flat()
-            target_flat = target_flat.set_index(self[target].array.get_list_index())
-
-            if target_flat.index.name is None:  # set name if not present
-                target_flat.index.name = "index"
-            # Index must always be the first sort key for nested columns
-            nested_by = [target_flat.index.name] + [col.split(".")[-1] for col in by]
-
-            # Augment the ascending kwarg to include the index
-            if isinstance(ascending, bool):
-                ascending = [True] + [ascending] * len(by)
-            elif isinstance(ascending, list):
-                ascending = [True] + ascending
-
-            target_flat = target_flat.sort_values(
-                by=nested_by,
-                axis=axis,
-                ascending=ascending,
-                kind=kind,
-                na_position=na_position,
-                ignore_index=False,
-                key=key,
-                inplace=False,
-            )
-
-            #  Could be optimized, as number of rows doesn't change
-            new_df = self._set_filtered_flat_df(nest_name=target, flat_df=target_flat)
-
-            if inplace:
-                self._update_inplace(new_df)
-                return None
-            return new_df
+    
+        # For nested columns, we need to get the flat series for sorting
+        sort_keys = []
+        for col in by:
+            if '.' in col:
+                # This is a nested column, get the flat series
+                sort_keys.append(self[col].values)
+            else:
+                # Base column
+                sort_keys.append(self[col].values)
+    
+        # Convert to numpy array for argsort
+        sort_keys = np.array(sort_keys)
+        if isinstance(ascending, bool):
+            ascending = [ascending] * len(by)
+    
+        # Apply key function if provided
+        if key is not None:
+            sort_keys = np.array([key(col) for col in sort_keys])
+    
+        # Get the sort order
+        order = np.lexsort([sort_keys[i] * (-1 if not asc else 1) 
+                           for i, asc in enumerate(reversed(ascending))])
+    
+        # Create the sorted frame
+        sorted_frame = self.take(order)
+    
+        # Handle na_position
+        if na_position == 'first':
+            na_mask = np.any(pd.isna(sort_keys), axis=0)
+            if np.any(na_mask):
+                na_order = np.arange(len(self))[na_mask]
+                non_na_order = np.arange(len(self))[~na_mask]
+                sorted_frame = pd.concat([
+                    self.take(na_order),
+                    self.take(non_na_order)
+                ])
+    
+        if ignore_index:
+            sorted_frame.reset_index(drop=True, inplace=True)
+    
+        if inplace:
+            self._update_inplace(sorted_frame)
+            return None
+        else:
+            return sorted_frame
 
     def reduce(self, func, *args, **kwargs) -> NestedFrame:  # type: ignore[override]
         """
