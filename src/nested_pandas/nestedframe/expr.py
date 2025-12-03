@@ -61,11 +61,15 @@ class _SeriesFromNest(pd.Series):
         return _SeriesFromNest
 
     @property
-    def _constructor_expanddim(self) -> Self:  # type: ignore[name-defined] # noqa: F821
-        # Avoid cyclic import
-        from nested_pandas import NestedFrame
-
-        return NestedFrame
+    def _constructor_expanddim(self) ->Self:
+        """Return a constructor that will expand the Series to a DataFrame while preserving nest information."""
+        def constructor(*args, **kwargs):
+            result = pd.DataFrame(*args, **kwargs)
+            # Preserve the nest metadata by attaching it to the DataFrame
+            result.nest_name = self.nest_name
+            result.flat_nest = self.flat_nest
+            return result
+        return constructor
 
     # https://pandas.pydata.org/docs/development/extending.html#arithmetic-with-3rd-party-types
     # The __pandas_priority__ of Series is 3000, so give _SeriesFromNest a
@@ -108,7 +112,6 @@ class _NestResolver(dict):
         return top_nest in self._outer.nested_columns
 
     def __getitem__(self, item):
-        top_nest = item if "." not in item else item.split(".")[0].strip()
         if not super().__contains__(top_nest):
             if top_nest not in self._outer.nested_columns:
                 raise KeyError(f"Unknown nest {top_nest}")
