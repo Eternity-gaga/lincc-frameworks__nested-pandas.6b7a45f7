@@ -884,8 +884,6 @@ class NestedFrame(pd.DataFrame):
         >>>    return {"sum_col1": sum(col1), "sum_col2": sum(col2)}
 
         """
-        # Parse through the initial args to determine the columns to apply the function to
-        requested_columns = []
         for arg in args:
             # Stop when we reach an argument that is not a valid column, as we assume
             # that the remaining args are extra arguments to the function
@@ -894,7 +892,6 @@ class NestedFrame(pd.DataFrame):
             components = self._parse_hierarchical_components(arg)
             if not self._is_known_column(components):
                 break
-            layer = "base" if len(components) < 2 else components[0]
             col = components[-1]
             requested_columns.append((layer, col))
 
@@ -906,8 +903,6 @@ class NestedFrame(pd.DataFrame):
         extra_args: tuple[Any, ...] = ()  # empty tuple to make mypy happy
         if len(requested_columns) < len(args):
             extra_args = args[len(requested_columns) :]
-
-        iterators = []
         for layer, col in requested_columns:
             if layer == "base":
                 iterators.append(self[col])
