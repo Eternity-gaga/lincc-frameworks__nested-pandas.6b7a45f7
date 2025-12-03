@@ -163,20 +163,35 @@ def to_pyarrow_dtype(dtype: NestedDtype | pd.ArrowDtype | pa.DataType | None) ->
     return None
 
 
-def replace_with_mask(array: pa.ChunkedArray, mask: pa.BooleanArray, value: pa.Array) -> pa.ChunkedArray:
+def replace_with_mask(array: pa.ChunkedArray, mask: pa.BooleanArray, value:
+    pa.Array) ->pa.ChunkedArray:
     """Replace the elements of the array with the value where the mask is True"""
-    # TODO: performance optimization
-    # https://github.com/lincc-frameworks/nested-pandas/issues/52
-
-    # If mask is [False, True, False, True], mask_cumsum will be [0, 1, 1, 2]
-    # So we put value items to the right positions in broadcast_value, while duplicate some other items for
-    # the positions where mask is False.
-    mask_cumsum = pa.compute.cumulative_sum(mask.cast(pa.int32()))
-    value_index = pa.compute.subtract(mask_cumsum, 1)
-    value_index = pa.compute.if_else(pa.compute.less(value_index, 0), 0, value_index)
-
-    broadcast_value = value.take(value_index)
-    return pa.compute.if_else(mask, broadcast_value, array)
+    # Convert mask to array if it's a scalar
+    if isinstance(mask, pa.Scalar):
+        mask = pa.array([mask.as_py()] * len(array), type=pa.bool_())
+    
+    # Convert value to array if it's a scalar
+    if isinstance(value, pa.Scalar):
+        value = pa.array([value.as_py()] * len(array), type=value.type)
+    
+    # Handle case where array is empty
+    if len(array) == 0:
+        return array
+    
+    # Process each chunk
+    result_chunks = []
+    offset = 0
+    for chunk in array.iterchunks():
+        chunk_length = len(chunk)
+        chunk_mask = mask.slice(offset, chunk_length)
+        chunk_value = value.slice(offset, chunk_length)
+        
+        # Replace values where mask is True
+        replaced = pa.compute.if_else(chunk_mask, chunk_value, chunk)
+        result_chunks.append(replaced)
+        offset += chunk_length
+    
+    return pa.chunked_array(result_chunks)
 
 
 def convert_df_to_pa_scalar(df: pd.DataFrame, *, pa_type: pa.DataType | None) -> pa.Scalar:
