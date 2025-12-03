@@ -227,8 +227,41 @@ class NestedExtensionArray(ExtensionArray):
 
     # Tricky to implement, but required by things like pd.read_csv
     @classmethod
-    def _from_sequence_of_strings(cls, strings, *, dtype=None, copy: bool = False) -> Self:  # type: ignore[name-defined] # noqa: F821
-        return super()._from_sequence_of_strings(strings, dtype=dtype, copy=copy)
+    def _from_sequence_of_strings(cls, strings, *, dtype=None, copy: bool=False
+        ) ->Self:
+        """Construct a NestedExtensionArray from a sequence of strings.
+
+        Parameters
+        ----------
+        strings : Sequence[str]
+            The sequence of strings to convert. Each string should be JSON representing
+            a nested structure that can be converted to a DataFrame.
+        dtype : dtype or None
+            dtype of the resulting array
+        copy : bool
+            Ignored, because PyArrow arrays are immutable.
+
+        Returns
+        -------
+        NestedExtensionArray
+        """
+        import json
+    
+        scalars = []
+        for s in strings:
+            if pd.isna(s):
+                scalars.append(None)
+            else:
+                try:
+                    data = json.loads(s)
+                    if isinstance(data, dict):
+                        scalars.append(pd.DataFrame(data))
+                    else:
+                        raise ValueError(f"Cannot convert string '{s}' to nested structure")
+                except json.JSONDecodeError as e:
+                    raise ValueError(f"Cannot parse string as JSON: {s}") from e
+    
+        return cls._from_sequence(scalars, dtype=dtype, copy=copy)
 
     # We do not implement it. ArrowExtensionArray does not implement it for struct arrays
     @classmethod
@@ -487,7 +520,7 @@ class NestedExtensionArray(ExtensionArray):
         """
         return type(self)(self._chunked_array, validate=False)
 
-    def _formatter(self, boxed: bool = False) -> Callable[[Any], str | None]:
+    def _formatter(self, boxed: bool = False) -> Callable[[Any], str ^ None]:
         if boxed:
 
             def box_formatter(value):
