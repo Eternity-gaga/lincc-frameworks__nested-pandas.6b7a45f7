@@ -27,23 +27,32 @@ class NestedPandasExprVisitor(PandasExprVisitor):
     nested columns.
     """
 
-    def visit_Assign(self, node, **kwargs):  # noqa: N802
+    def visit_Assign(self, node, **kwargs):
         """
         Visit an assignment node, which may assign to a nested column.
         """
-        if not isinstance(node.targets[0], ast.Attribute):
-            # If the target is not an attribute, then it's a simple assignment as usual
-            return super().visit_Assign(node)
         target = node.targets[0]
-        if not isinstance(target.value, ast.Name):
-            raise ValueError("Assignments to nested columns must be of the form `nested.col = ...`")
-        # target.value.id will be the name of the nest, target.attr is the column name.
-        # Describing the proper target for the assigner is enough for both overwrite and
-        # creation of new columns.  The assigner will be a string like "nested.col".
-        # This works both for the creation of new nest members and new nests.
-        self.assigner = f"{target.value.id}.{target.attr}"
-        # Continue visiting.
-        return self.visit(node.value, **kwargs)
+        if isinstance(target, ast.Attribute):
+            # Handle nested field assignment (e.g., "nest.field = value")
+            value = self.visit(node.value, **kwargs)
+            return ast.Assign(
+                targets=[target],
+                value=value,
+                lineno=node.lineno,
+                col_offset=node.col_offset,
+            )
+        elif isinstance(target, ast.Name):
+            # Handle regular assignment (e.g., "x = value")
+            value = self.visit(node.value, **kwargs)
+            return ast.Assign(
+                targets=[target],
+                value=value,
+                lineno=node.lineno,
+                col_offset=node.col_offset,
+            )
+        else:
+            # Fall back to parent class behavior for other cases
+            return super().visit_Assign(node, **kwargs)
 
 
 PARSERS["nested-pandas"] = NestedPandasExprVisitor
