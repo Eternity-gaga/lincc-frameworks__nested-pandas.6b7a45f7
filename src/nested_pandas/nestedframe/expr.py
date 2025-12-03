@@ -57,8 +57,14 @@ class _SeriesFromNest(pd.Series):
     _metadata = ["nest_name", "flat_nest"]
 
     @property
-    def _constructor(self) -> Self:  # type: ignore[name-defined] # noqa: F821
-        return _SeriesFromNest
+    def _constructor(self) ->Self:
+        """Return the constructor for this class, preserving nest metadata"""
+        def constructor(*args, **kwargs):
+            result = _SeriesFromNest(*args, **kwargs)
+            result.nest_name = self.nest_name
+            result.flat_nest = self.flat_nest
+            return result
+        return constructor
 
     @property
     def _constructor_expanddim(self) -> Self:  # type: ignore[name-defined] # noqa: F821
@@ -104,8 +110,13 @@ class _NestResolver(dict):
             super().__setitem__(clean_id, _NestedFieldResolver(column, outer))
 
     def __contains__(self, item):
-        top_nest = item if "." not in item else item.split(".")[0].strip()
-        return top_nest in self._outer.nested_columns
+        """Check if item exists in the resolver, initializing resolver if needed"""
+        if super().__contains__(item):
+            return True
+        if item in self._outer.nested_columns:
+            self._initialize_column_resolver(item, self._outer)
+            return True
+        return False
 
     def __getitem__(self, item):
         top_nest = item if "." not in item else item.split(".")[0].strip()
