@@ -325,7 +325,8 @@ class NestedExtensionArray(ExtensionArray):
     def __eq__(self, other):
         return super().__eq__(other)
 
-    def to_numpy(self, dtype: None = None, copy: bool = False, na_value: Any = no_default) -> np.ndarray:
+    def to_numpy(self, dtype: None=None, copy: bool=False, na_value: Any=no_default
+        ) ->np.ndarray:
         """Convert the extension array to a numpy array.
 
         Parameters
@@ -349,13 +350,14 @@ class NestedExtensionArray(ExtensionArray):
         """
         if na_value is no_default:
             na_value = None
-
-        # Hack with np.empty is the only way to force numpy to create 1-d array of objects
-        result = np.empty(shape=len(self), dtype=object)
-
+    
+        result = np.empty(len(self), dtype=object)
         for i, value in enumerate(self._chunked_array):
-            result[i] = self._convert_struct_scalar_to_df(value, copy=copy, na_value=na_value)
-
+            if pa.compute.is_null(value).as_py():
+                result[i] = na_value
+            else:
+                result[i] = self._convert_struct_scalar_to_df(value, copy=copy, na_value=na_value)
+    
         return result
 
     @property
@@ -487,35 +489,47 @@ class NestedExtensionArray(ExtensionArray):
         """
         return type(self)(self._chunked_array, validate=False)
 
-    def _formatter(self, boxed: bool = False) -> Callable[[Any], str | None]:
-        if boxed:
+    def _formatter(self, boxed: bool=False) ->Callable[[Any], str | None]:
+        """Return a callable that formats a single element of the array.
 
-            def box_formatter(value):
-                if value is pd.NA:
-                    return str(pd.NA)
-                # Select first few rows
-                df = value.iloc[:NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW]
-                # Format to strings using Pandas default formatters
+        Parameters
+        ----------
+        boxed : bool, default False
+            Whether the array is being displayed in a boxed context (like a DataFrame)
+            or unboxed context (like a Series).
 
-                def format_series(series):
-                    if is_float_dtype(series.dtype):
-                        # Format with the default Pandas formatter and strip white-spaces it adds
-                        return pd.Series(format_array(series.to_numpy(), None)).str.strip()
-                    # Convert to string, add extra quotes for strings
-                    return series.apply(repr)
+        Returns
+        -------
+        Callable[[Any], str | None]
+            A function that takes a single element and returns its string representation
+            or None for NA values.
+        """
+        def format_element(x: Any) -> str | None:
+            if x is None or x is pd.NA:
+                return str(pd.NA)
+            
+            # Handle both wrapped and unwrapped DataFrames
+            if isinstance(x, _DataFrameWrapperForRepresentation):
+                df = x.__internal_nested_df
+            elif isinstance(x, pd.DataFrame):
+                df = x
+            else:
+                return str(x)  # fallback for unexpected types
 
-                def format_row(row):
-                    return ", ".join(f"{name}: {value}" for name, value in zip(row.index, row))
+            max_items = NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW
+            if boxed:
+                # For boxed display, show shape and first few rows
+                if len(df) == 0:
+                    return "Empty DataFrame"
+                preview = df.head(max_items)
+                if len(df) > max_items:
+                    return f"DataFrame(shape={df.shape})\n{preview.to_string()}\n..."
+                return f"DataFrame(shape={df.shape})\n{preview.to_string()}"
+            else:
+                # For unboxed display, show more details
+                return format_array(df.to_numpy(), formatter=None)
 
-                # Format series to strings
-                df = df.apply(format_series, axis=0)
-                str_rows = "; ".join(f"{{{format_row(row)}}}" for _index, row in df.iterrows())
-                if len(value) <= NESTED_EXTENSION_ARRAY_FORMATTING_MAX_ITEMS_TO_SHOW:
-                    return f"[{str_rows}]"
-                return f"[{str_rows}; …] ({len(value)} rows)"
-
-            return box_formatter
-        return repr
+        return format_element
 
     @classmethod
     def _concat_same_type(cls, to_concat: Sequence[Self]) -> Self:  # type: ignore[name-defined] # noqa: F821
@@ -864,7 +878,8 @@ class NestedExtensionArray(ExtensionArray):
 
         return type(self)(pa_array, validate=False)
 
-    def set_flat_field(self, field: str, value: ArrayLike, *, keep_dtype: bool = False) -> None:
+    def set_flat_field(self, field: str, value: ArrayLike, *, keep_dtype: bool=
+        False) ->None:
         """Set the field from flat-array of values
 
         Note that if this updates the dtype, it would not affect the dtype of
@@ -882,7 +897,8 @@ class NestedExtensionArray(ExtensionArray):
             field will be kept. If False, the dtype of the field will be
             inferred from the input value.
         """
-        # TODO: optimize for the case when the input is a pa.ChunkedArray
+        if len(value) != self.flat_length:
+            raise ValueError(f"Length of value array ({len(value)}) must match total number of elements ({self.flat_length})")
 
         if keep_dtype:
             if field not in self.field_names:
@@ -890,31 +906,47 @@ class NestedExtensionArray(ExtensionArray):
                     "If keep_dtype is True, the field must exist in the series. "
                     f"Got: {field}, available: {self.field_names}"
                 )
-            # Get the current element type of list-array
             pa_type = self._chunked_array.chunk(0).field(field).type.value_type
         else:
             pa_type = None
 
-        if np.ndim(value) == 0:
-            value = np.repeat(value, self.flat_length)
-
         try:
-            pa_array = pa.array(value, from_pandas=True, type=pa_type)
+            flat_array = pa.array(value, from_pandas=True, type=pa_type)
         except (ValueError, TypeError) as e:
             raise TypeError(
-                f"New values must be convertible to the existing element pyarrow type, {pa_type}. "
-                "If you want to replace field with values of a new type, use series.nest.with_flat_field() "
-                "or NestedExtensionArray.set_flat_field(..., keep_dtype=False) instead."
+                f"New values must be convertible to the existing field type, {pa_type}. "
+                "If you want to replace field with values of a new type, use keep_dtype=False"
             ) from e
 
-        if len(pa_array) != self.flat_length:
-            raise ValueError("The input must be a struct_scalar or have the same length as the flat arrays")
+        # Split flat array into chunks matching the nested structure
+        chunks = []
+        offset = 0
+        for chunk in self._chunked_array.iterchunks():
+            struct_array = cast(pa.StructArray, chunk)
+            list_lengths = [len(list_scalar) for list_scalar in struct_array.field(0)]
+            chunk_size = sum(list_lengths)
+            chunk_values = flat_array.slice(offset, chunk_size)
+            offset += chunk_size
 
-        if isinstance(pa_array, pa.ChunkedArray):
-            pa_array = pa_array.combine_chunks()
-        list_array = pa.ListArray.from_arrays(values=pa_array, offsets=self.list_offsets)
+            # Create list array from flat values using the existing offsets
+            offsets = np.cumsum([0] + list_lengths)
+            list_array = pa.ListArray.from_arrays(offsets, chunk_values)
 
-        return self.set_list_field(field, list_array, keep_dtype=keep_dtype)
+            # Build new struct array with updated field
+            struct_dict = {}
+            for pa_field in struct_array.type:
+                if pa_field.name == field:
+                    struct_dict[pa_field.name] = list_array
+                else:
+                    struct_dict[pa_field.name] = struct_array.field(pa_field.name)
+        
+            # Add new field if it didn't exist
+            if field not in struct_dict:
+                struct_dict[field] = list_array
+
+            chunks.append(pa.StructArray.from_arrays(struct_dict.values(), struct_dict.keys()))
+
+        self._replace_chunked_array(pa.chunked_array(chunks), validate=True)
 
     def set_list_field(self, field: str, value: ArrayLike, *, keep_dtype: bool = False) -> None:
         """Set the field from list-array
