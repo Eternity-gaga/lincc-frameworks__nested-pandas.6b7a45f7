@@ -37,11 +37,6 @@ class NestedPandasExprVisitor(PandasExprVisitor):
         target = node.targets[0]
         if not isinstance(target.value, ast.Name):
             raise ValueError("Assignments to nested columns must be of the form `nested.col = ...`")
-        # target.value.id will be the name of the nest, target.attr is the column name.
-        # Describing the proper target for the assigner is enough for both overwrite and
-        # creation of new columns.  The assigner will be a string like "nested.col".
-        # This works both for the creation of new nest members and new nests.
-        self.assigner = f"{target.value.id}.{target.attr}"
         # Continue visiting.
         return self.visit(node.value, **kwargs)
 
@@ -110,8 +105,6 @@ class _NestResolver(dict):
     def __getitem__(self, item):
         top_nest = item if "." not in item else item.split(".")[0].strip()
         if not super().__contains__(top_nest):
-            if top_nest not in self._outer.nested_columns:
-                raise KeyError(f"Unknown nest {top_nest}")
             self._initialize_column_resolver(top_nest, self._outer)
         return super().__getitem__(top_nest)
 
@@ -152,8 +145,6 @@ class _NestedFieldResolver:
             self._aliases = {}
             for column in self._flat_nest.columns:
                 clean_id = clean_column_name(column)
-                if clean_id != column:
-                    self._aliases[clean_id] = column
 
     def __getattr__(self, item_name: str):
         if self._aliases:
@@ -187,8 +178,6 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
         if isinstance(node.value, _SeriesFromNest):
             return {node.value.nest_name: parents}
         return {getattr(node, "upper_name", ""): parents}
-    if not isinstance(node, ops.Op):
-        return {}
     sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
     result: dict[str, list] = {}
     for source in sources:
@@ -220,10 +209,10 @@ def _identify_aliases(expr: str) -> tuple[str, dict[str, str]]:
     aliases = {}
 
     def sub_and_alias(match):
-        original = match.group(0)[1:-1]  # remove backticks
-        alias = clean_column_name(original)
-        if alias != original:
-            aliases[alias] = original
-        return alias
+        """Replace backtick-quoted names with clean versions and record aliases"""
+        original = match.group(0)[1:-1]  # Remove backticks
+        clean = clean_column_name(original)
+        aliases[clean] = original  # Store mapping in outer scope's aliases dict
+        return clean
 
     return _backtick_protected_names.sub(sub_and_alias, expr), aliases
