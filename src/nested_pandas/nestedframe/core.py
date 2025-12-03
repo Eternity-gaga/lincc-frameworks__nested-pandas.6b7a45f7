@@ -620,11 +620,11 @@ class NestedFrame(pd.DataFrame):
         target = "base"
         if on_nested and subset_target:
             if on_nested != subset_target:
+                target = subset_target
+            else:
                 raise ValueError(
                     f"Provided on_nested={on_nested}, but subset columns are from {subset_target}. Make sure these are aligned or just use subset."  # noqa
                 )
-            else:
-                target = subset_target
         elif on_nested:
             target = str(on_nested)
         elif subset_target:
@@ -887,10 +887,6 @@ class NestedFrame(pd.DataFrame):
         # Parse through the initial args to determine the columns to apply the function to
         requested_columns = []
         for arg in args:
-            # Stop when we reach an argument that is not a valid column, as we assume
-            # that the remaining args are extra arguments to the function
-            if not isinstance(arg, str):
-                break
             components = self._parse_hierarchical_components(arg)
             if not self._is_known_column(components):
                 break

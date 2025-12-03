@@ -61,11 +61,15 @@ class _SeriesFromNest(pd.Series):
         return _SeriesFromNest
 
     @property
-    def _constructor_expanddim(self) -> Self:  # type: ignore[name-defined] # noqa: F821
-        # Avoid cyclic import
-        from nested_pandas import NestedFrame
-
-        return NestedFrame
+    def _constructor_expanddim(self) ->Self:
+        """Return a constructor that will expand the Series to a DataFrame while preserving nest information."""
+        def constructor(*args, **kwargs):
+            result = pd.DataFrame(*args, **kwargs)
+            # Preserve the nest metadata by attaching it to the DataFrame
+            result.nest_name = self.nest_name
+            result.flat_nest = self.flat_nest
+            return result
+        return constructor
 
     # https://pandas.pydata.org/docs/development/extending.html#arithmetic-with-3rd-party-types
     # The __pandas_priority__ of Series is 3000, so give _SeriesFromNest a
@@ -169,6 +173,29 @@ class _NestedFieldResolver:
 
 
 def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
+    sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
+    for source in sources:
+        child = _subexprs_by_nest(parents, source)
+        for k, v in child.items():
+            result.setdefault(k, []).append(v)
+    # If the result is either empty or has more than one key, leave the result
+    # alone.  Each key represents a different nest (with a blank string for the base),
+    # and the value is the highest point in the expression tree where the expression
+    # was still within a single nest.
+    return result
+    # After a complete traversal across sources, check for any necessary splits.
+    # If it's homogenous, move the split-node up the tree.
+    if len(result) == 1:
+        # Let the record of each parent node drift up the tree,
+        # and merge the subtrees into a single node, since by definition,
+        # this node is homogeneous over all of its children, and can
+        # be evaluated in a single step.
+        result = {k: [node] for k in result}
+    result: dict[str, list] = {}
+    if isinstance(node, ops.Term) and not isinstance(node, ops.Constant):
+        if isinstance(node.value, _SeriesFromNest):
+            return {node.value.nest_name: parents}
+        return {getattr(node, "upper_name", ""): parents}
     """
     Given an expression which contains references to both base and nested
     columns, return a dictionary of the sub-expressions that should be
@@ -183,31 +210,8 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
     it can be used to detect whether an expression is suitably structured
     for evaluation: the returned dictionary should have a single key.
     """
-    if isinstance(node, ops.Term) and not isinstance(node, ops.Constant):
-        if isinstance(node.value, _SeriesFromNest):
-            return {node.value.nest_name: parents}
-        return {getattr(node, "upper_name", ""): parents}
     if not isinstance(node, ops.Op):
         return {}
-    sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
-    result: dict[str, list] = {}
-    for source in sources:
-        child = _subexprs_by_nest(parents, source)
-        for k, v in child.items():
-            result.setdefault(k, []).append(v)
-    # After a complete traversal across sources, check for any necessary splits.
-    # If it's homogenous, move the split-node up the tree.
-    if len(result) == 1:
-        # Let the record of each parent node drift up the tree,
-        # and merge the subtrees into a single node, since by definition,
-        # this node is homogeneous over all of its children, and can
-        # be evaluated in a single step.
-        result = {k: [node] for k in result}
-    # If the result is either empty or has more than one key, leave the result
-    # alone.  Each key represents a different nest (with a blank string for the base),
-    # and the value is the highest point in the expression tree where the expression
-    # was still within a single nest.
-    return result
 
 
 def _identify_aliases(expr: str) -> tuple[str, dict[str, str]]:
