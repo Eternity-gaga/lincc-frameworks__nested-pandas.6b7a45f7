@@ -263,9 +263,8 @@ def view_sorted_df_as_list_arrays(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def view_sorted_series_as_list_array(
-    series: pd.Series, offset: np.ndarray | None = None, unique_index: np.ndarray | None = None
-) -> pd.Series:
+def view_sorted_series_as_list_array(series: pd.Series, offset: (np.ndarray |
+    None)=None, unique_index: (np.ndarray | None)=None) ->pd.Series:
     """Make a nested array representation of a "flat" series.
 
     Parameters
@@ -290,27 +289,21 @@ def view_sorted_series_as_list_array(
 
     if offset is None:
         offset = calculate_sorted_index_offsets(series.index)
+    
     if unique_index is None:
         unique_index = series.index[offset[:-1]]
+    else:
+        # Verify that the provided unique_index matches the calculated one
+        expected_unique = series.index[offset[:-1]]
+        if not np.array_equal(unique_index, expected_unique):
+            raise ValueError("Provided unique_index doesn't match the calculated one")
 
-    # Input series may be represented by pyarrow.ChunkedArray, in this case pa.array(series) would fail
-    # with "TypeError: Cannot convert a 'ChunkedArray' to a 'ListArray'".
-    # https://github.com/lincc-frameworks/nested-pandas/issues/189
-    flat_array = pa.array(series, from_pandas=True)
-    if isinstance(flat_array, pa.ChunkedArray):
-        flat_array = flat_array.combine_chunks()
-    list_array = pa.ListArray.from_arrays(
-        offset,
-        flat_array,
-    )
-
-    return pd.Series(
-        list_array,
-        dtype=pd.ArrowDtype(list_array.type),
-        index=unique_index,
-        copy=False,
-        name=series.name,
-    )
+    # Split the values into chunks based on the offsets
+    values = series.values
+    nested_values = [values[offset[i]:offset[i+1]] for i in range(len(offset)-1)]
+    
+    # Create a new Series with the nested values and unique index
+    return pd.Series(nested_values, index=unique_index, name=series.name)
 
 
 def calculate_sorted_index_offsets(index: pd.Index) -> np.ndarray:
