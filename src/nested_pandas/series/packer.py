@@ -60,7 +60,7 @@ def pack(
     return pack_seq(obj, name=name, index=index, dtype=dtype)
 
 
-def pack_flat(df: pd.DataFrame, name: str | None = None, *, on: None | str | list[str] = None) -> pd.Series:
+def pack_flat(df: pd.DataFrame, name: str | None = None, *, on: None | list[str] = None) -> pd.Series:
     """Make a structure of lists representation of a "flat" dataframe.
 
     For the input dataframe with repeated indexes, make a pandas.Series,
@@ -297,8 +297,6 @@ def view_sorted_series_as_list_array(
     # with "TypeError: Cannot convert a 'ChunkedArray' to a 'ListArray'".
     # https://github.com/lincc-frameworks/nested-pandas/issues/189
     flat_array = pa.array(series, from_pandas=True)
-    if isinstance(flat_array, pa.ChunkedArray):
-        flat_array = flat_array.combine_chunks()
     list_array = pa.ListArray.from_arrays(
         offset,
         flat_array,
