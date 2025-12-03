@@ -27,7 +27,7 @@ def pack(
     name: str | None = None,
     *,
     index=None,
-    on: None | str | list[str] = None,
+    on: None | list[str] = None,
     dtype: NestedDtype | pd.ArrowDtype | pa.DataType | None = None,
 ) -> pd.Series:
     """Pack a "flat" dataframe or a sequence of dataframes into a "nested" series.
@@ -90,9 +90,6 @@ def pack_flat(df: pd.DataFrame, name: str | None = None, *, on: None | str | lis
     nested_pandas.series.dtype.NestedDtype : The dtype of the output series.
     nested_pandas.series.packer.pack_lists : Pack a dataframe of nested arrays.
     """
-
-    if on is not None:
-        df = df.set_index(on)
     # pandas knows when index is pre-sorted, so it would do nothing if it is already sorted
     sorted_flat = df.sort_index(kind="stable")
     return pack_sorted_df_into_struct(sorted_flat, name=name)
@@ -163,7 +160,7 @@ def pack_sorted_df_into_struct(df: pd.DataFrame, name: str | None = None) -> pd.
     return pack_lists(packed_df, name=name, validate=False)
 
 
-def pack_lists(df: pd.DataFrame, name: str | None = None, *, validate: bool = True) -> pd.Series:
+def pack_lists(df: pd.DataFrame, name: None | str = None, *, validate: bool = True) -> pd.Series:
     """Make a series of arrow structures from a dataframe with nested arrays.
 
     For the input dataframe with repeated indexes, make a pandas.Series,
