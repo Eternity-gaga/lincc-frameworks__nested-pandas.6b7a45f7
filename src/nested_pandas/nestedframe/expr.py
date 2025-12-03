@@ -27,23 +27,45 @@ class NestedPandasExprVisitor(PandasExprVisitor):
     nested columns.
     """
 
-    def visit_Assign(self, node, **kwargs):  # noqa: N802
+    def visit_Assign(self, node, **kwargs):
         """
         Visit an assignment node, which may assign to a nested column.
         """
-        if not isinstance(node.targets[0], ast.Attribute):
-            # If the target is not an attribute, then it's a simple assignment as usual
-            return super().visit_Assign(node)
-        target = node.targets[0]
-        if not isinstance(target.value, ast.Name):
-            raise ValueError("Assignments to nested columns must be of the form `nested.col = ...`")
-        # target.value.id will be the name of the nest, target.attr is the column name.
-        # Describing the proper target for the assigner is enough for both overwrite and
-        # creation of new columns.  The assigner will be a string like "nested.col".
-        # This works both for the creation of new nest members and new nests.
-        self.assigner = f"{target.value.id}.{target.attr}"
-        # Continue visiting.
-        return self.visit(node.value, **kwargs)
+        # Get the target and value from the assignment node
+        target = node.targets[0]  # We only handle single target assignments
+        value = node.value
+    
+        # Visit the value (right-hand side) first
+        rhs = self.visit(value, **kwargs)
+    
+        # Handle nested column assignment if target contains dots
+        if isinstance(target, ast.Attribute) or (isinstance(target, ast.Name) and '.' in target.id):
+            # For nested assignments, we need to create a special operation
+            # that will be handled by the NestedFrame evaluation machinery
+            if isinstance(target, ast.Name):
+                # Handle case like `x.y = ...` where target is a Name node
+                nest_name, *field_parts = target.id.split('.')
+                field_name = '.'.join(field_parts)
+            else:
+                # Handle case like `x.y.z = ...` where target is an Attribute node
+                # Walk the attribute chain to build the full path
+                parts = []
+                current = target
+                while isinstance(current, ast.Attribute):
+                    parts.append(current.attr)
+                    current = current.value
+                if not isinstance(current, ast.Name):
+                    raise ValueError("Complex assignment target not supported")
+                parts.append(current.id)
+                parts.reverse()
+                nest_name = parts[0]
+                field_name = '.'.join(parts[1:])
+        
+            # Create a special operation that represents nested assignment
+            return ops.AssignNested(nest_name, field_name, rhs)
+    
+        # For non-nested assignments, use the standard pandas behavior
+        return ops.Assign(self.visit(target, **kwargs), rhs)
 
 
 PARSERS["nested-pandas"] = NestedPandasExprVisitor
