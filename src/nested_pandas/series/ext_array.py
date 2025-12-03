@@ -323,7 +323,28 @@ class NestedExtensionArray(ExtensionArray):
     # We do not implement it yet, because pa.compute.equal does not work for struct arrays
     # ArrowExtensionArray does not implement it for struct arrays neither
     def __eq__(self, other):
-        return super().__eq__(other)
+        """Compare two NestedExtensionArrays for equality.
+
+        Parameters
+        ----------
+        other : Any
+            The other object to compare with.
+
+        Returns
+        -------
+        bool or np.ndarray
+            Returns True if all elements are equal, False otherwise.
+            If other is an array-like of the same length, returns a boolean array
+            of element-wise comparisons.
+        """
+        if not isinstance(other, type(self)):
+            return NotImplemented
+
+        if len(self) != len(other):
+            return False
+
+        # Compare the underlying PyArrow arrays
+        return pa.compute.equal(self._chunked_array, other._chunked_array).to_numpy()
 
     def to_numpy(self, dtype: None = None, copy: bool = False, na_value: Any = no_default) -> np.ndarray:
         """Convert the extension array to a numpy array.
