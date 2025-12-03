@@ -233,7 +233,29 @@ class NestedExtensionArray(ExtensionArray):
     # We do not implement it. ArrowExtensionArray does not implement it for struct arrays
     @classmethod
     def _from_factorized(cls, values, original):
-        return super()._from_factorized(values, original)
+        """Reconstruct a NestedExtensionArray from factorized values.
+    
+        Parameters
+        ----------
+        values : ndarray
+            The integer codes representing the factorized values.
+        original : NestedExtensionArray
+            The original unique values that were factorized.
+        
+        Returns
+        -------
+        NestedExtensionArray
+            The reconstructed array from factorized values.
+        """
+        # Convert numpy array of indices to pyarrow array
+        pa_indices = pa.array(values)
+    
+        # Take values from original using the indices
+        reconstructed = original._chunked_array.take(pa_indices)
+    
+        # Return new NestedExtensionArray without validation since we know
+        # the structure is correct (coming from factorized original)
+        return cls(reconstructed, validate=False)
 
     def __getitem__(self, item):
         item = check_array_indexer(self, item)
@@ -655,7 +677,7 @@ class NestedExtensionArray(ExtensionArray):
     _chunked_array: pa.ChunkedArray
     _dtype: NestedDtype
 
-    def __init__(self, values: pa.Array | pa.ChunkedArray, *, validate: bool = True) -> None:
+    def __init__(self, values: pa.ChunkedArray | pa.Array, *, validate: bool = True) -> None:
         if isinstance(values, pa.Array):
             values = pa.chunked_array([values])
 
@@ -738,9 +760,10 @@ class NestedExtensionArray(ExtensionArray):
             validate_struct_list_array_for_equal_lengths(chunk)
 
     @classmethod
-    def from_arrow_ext_array(cls, array: ArrowExtensionArray) -> Self:  # type: ignore[name-defined] # noqa: F821
+    @classmethod
+    def from_arrow_ext_array(cls, array: ArrowExtensionArray) -> Self:
         """Create a NestedExtensionArray from pandas' ArrowExtensionArray"""
-        return cls(array._pa_array)
+        return cls(array._data)
 
     def to_arrow_ext_array(self, list_struct: bool = False) -> ArrowExtensionArray:
         """Convert the extension array to pandas' ArrowExtensionArray
@@ -755,9 +778,29 @@ class NestedExtensionArray(ExtensionArray):
             return ArrowExtensionArray(self._list_array)
         return ArrowExtensionArray(self._chunked_array)
 
-    def _replace_chunked_array(self, pa_array: pa.ChunkedArray, *, validate: bool) -> None:
-        if validate:
+    def _replace_chunked_array(self, pa_array: pa.ChunkedArray, *, validate: bool
+        ) ->None:
+        """Replace the underlying PyArrow ChunkedArray with a new one.
+
+        Parameters
+        ----------
+        pa_array : pa.ChunkedArray
+            The new PyArrow ChunkedArray to use.
+        validate : bool
+            Whether to validate the new array.
+        """
+        if isinstance(pa_array, pa.Array):
+            pa_array = pa.chunked_array([pa_array])
+
+        # Convert list-struct array to struct-list array if needed
+        if is_pa_type_a_list(pa_array.type):
+            struct_chunks = []
+            for list_chunk in pa_array.iterchunks():
+                struct_chunks.append(transpose_list_struct_array(list_chunk))
+            pa_array = pa.chunked_array(struct_chunks)
+        elif validate:
             self._validate(pa_array)
+
         self._chunked_array = pa_array
         self._dtype = NestedDtype(pa_array.type)
 
@@ -897,15 +940,6 @@ class NestedExtensionArray(ExtensionArray):
 
         if np.ndim(value) == 0:
             value = np.repeat(value, self.flat_length)
-
-        try:
-            pa_array = pa.array(value, from_pandas=True, type=pa_type)
-        except (ValueError, TypeError) as e:
-            raise TypeError(
-                f"New values must be convertible to the existing element pyarrow type, {pa_type}. "
-                "If you want to replace field with values of a new type, use series.nest.with_flat_field() "
-                "or NestedExtensionArray.set_flat_field(..., keep_dtype=False) instead."
-            ) from e
 
         if len(pa_array) != self.flat_length:
             raise ValueError("The input must be a struct_scalar or have the same length as the flat arrays")

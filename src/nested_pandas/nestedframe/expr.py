@@ -104,7 +104,6 @@ class _NestResolver(dict):
             super().__setitem__(clean_id, _NestedFieldResolver(column, outer))
 
     def __contains__(self, item):
-        top_nest = item if "." not in item else item.split(".")[0].strip()
         return top_nest in self._outer.nested_columns
 
     def __getitem__(self, item):
@@ -156,8 +155,6 @@ class _NestedFieldResolver:
                     self._aliases[clean_id] = column
 
     def __getattr__(self, item_name: str):
-        if self._aliases:
-            item_name = self._aliases.get(item_name, item_name)
         if item_name in self._flat_nest:
             result = _SeriesFromNest(self._flat_nest[item_name])
             # Assigning these properties directly in order to avoid any complication
