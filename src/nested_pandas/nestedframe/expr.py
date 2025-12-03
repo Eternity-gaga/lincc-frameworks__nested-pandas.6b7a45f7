@@ -108,7 +108,6 @@ class _NestResolver(dict):
         return top_nest in self._outer.nested_columns
 
     def __getitem__(self, item):
-        top_nest = item if "." not in item else item.split(".")[0].strip()
         if not super().__contains__(top_nest):
             if top_nest not in self._outer.nested_columns:
                 raise KeyError(f"Unknown nest {top_nest}")
@@ -187,8 +186,6 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
         if isinstance(node.value, _SeriesFromNest):
             return {node.value.nest_name: parents}
         return {getattr(node, "upper_name", ""): parents}
-    if not isinstance(node, ops.Op):
-        return {}
     sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
     result: dict[str, list] = {}
     for source in sources:

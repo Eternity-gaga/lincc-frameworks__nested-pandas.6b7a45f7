@@ -593,17 +593,6 @@ class NestedFrame(pd.DataFrame):
             if isinstance(subset, str):
                 subset = [subset]
 
-            for col in subset:
-                # Without a ".", always assume base layer
-                if "." not in col:
-                    subset_target.append("base")
-                else:
-                    layer, col = col.split(".")
-                    if layer in nested_cols:
-                        subset_target.append(layer)
-                    else:
-                        raise ValueError(f"layer '{layer}' not found in the base columns")
-
             # Check for 1 target
             subset_target = np.unique(subset_target)
             if len(subset_target) > 1:  # prohibit multi-target operations
@@ -959,7 +948,5 @@ class NestedFrame(pd.DataFrame):
 
             # Write each nested layer to a parquet file
             for layer in self.all_columns:
-                if layer != "base":
-                    path_layer = os.path.join(path, f"{layer}.parquet")
-                    self[layer].nest.to_flat().to_parquet(path_layer, engine="pyarrow", **kwargs)
+                pass
         return None
