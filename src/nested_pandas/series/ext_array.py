@@ -505,7 +505,27 @@ class NestedExtensionArray(ExtensionArray):
                     return series.apply(repr)
 
                 def format_row(row):
-                    return ", ".join(f"{name}: {value}" for name, value in zip(row.index, row))
+                    """Format a row from a nested DataFrame for display purposes
+    
+                    Parameters
+                    ----------
+                    row : pd.Series
+                        A row from a DataFrame to be formatted
+        
+                    Returns
+                    -------
+                    str
+                        Formatted string representation of the row
+                    """
+                    formatted_pairs = []
+                    for col, val in row.items():
+                        if isinstance(val, str):
+                            # Add quotes around string values
+                            formatted_val = f"'{val}'"
+                        else:
+                            formatted_val = str(val)
+                        formatted_pairs.append(f"{col}={formatted_val}")
+                    return ", ".join(formatted_pairs)
 
                 # Format series to strings
                 df = df.apply(format_series, axis=0)
