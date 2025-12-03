@@ -233,8 +233,8 @@ class NestedFrame(pd.DataFrame):
         name: str,
         *,
         how: str = "left",
-        on: None | str | list[str] = None,
-        dtype: NestedDtype | pd.ArrowDtype | pa.DataType | None = None,
+        on: str | None | list[str] = None,
+        dtype: None | NestedDtype | pd.ArrowDtype | pa.DataType = None,
     ) -> Self:  # type: ignore[name-defined] # noqa: F821
         """Packs input object to a nested column and adds it to the NestedFrame
 
@@ -276,7 +276,7 @@ class NestedFrame(pd.DataFrame):
         NestedFrame
             A new NestedFrame with the added nested column.
         """
-        if on is not None and not isinstance(on, str):
+        if not isinstance(on, str) and on is not None:
             raise ValueError("Currently we only support a single column for 'on'")
         # Add sources to objects
         packed = pack(obj, name=name, on=on, dtype=dtype)
@@ -887,10 +887,6 @@ class NestedFrame(pd.DataFrame):
         # Parse through the initial args to determine the columns to apply the function to
         requested_columns = []
         for arg in args:
-            # Stop when we reach an argument that is not a valid column, as we assume
-            # that the remaining args are extra arguments to the function
-            if not isinstance(arg, str):
-                break
             components = self._parse_hierarchical_components(arg)
             if not self._is_known_column(components):
                 break
@@ -917,7 +913,7 @@ class NestedFrame(pd.DataFrame):
         results = [func(*cols, *extra_args, **kwargs) for cols in zip(*iterators)]
         return NestedFrame(results, index=self.index)
 
-    def to_parquet(self, path, by_layer=False, **kwargs) -> None:
+    def to_parquet(self, path, by_layer=False, **kwargs) ->None:
         """Creates parquet file(s) with the data of a NestedFrame, either
         as a single parquet file where each nested dataset is packed into its
         own column or as an individual parquet file for each layer.
@@ -945,21 +941,19 @@ class NestedFrame(pd.DataFrame):
         None
         """
         if not by_layer:
-            # We just defer to the pandas to_parquet method if we're not writing by layer
-            # or there is only one layer in the NestedFrame.
-            super().to_parquet(path, engine="pyarrow", **kwargs)
+            # Write entire frame to single parquet file
+            super().to_parquet(path, engine='pyarrow', **kwargs)
         else:
-            # If we're writing by layer, path must be an existing directory
-            if not os.path.isdir(path):
-                raise ValueError("The provided path must be an existing directory if by_layer=True")
-
-            # Write the base layer to a parquet file
-            base_frame = self.drop(columns=self.nested_columns, inplace=False)
-            base_frame.to_parquet(os.path.join(path, "base.parquet"), by_layer=False, **kwargs)
-
-            # Write each nested layer to a parquet file
-            for layer in self.all_columns:
-                if layer != "base":
-                    path_layer = os.path.join(path, f"{layer}.parquet")
-                    self[layer].nest.to_flat().to_parquet(path_layer, engine="pyarrow", **kwargs)
-        return None
+            # Ensure directory exists
+            os.makedirs(path, exist_ok=True)
+        
+            # Write base layer (non-nested columns)
+            base_cols = [col for col in self.columns if not isinstance(self.dtypes[col], NestedDtype)]
+            if base_cols:
+                base_path = os.path.join(path, "base.parquet")
+                self[base_cols].to_parquet(base_path, engine='pyarrow', **kwargs)
+        
+            # Write each nested layer
+            for nest_col in self.nested_columns:
+                nest_path = os.path.join(path, f"{nest_col}.parquet")
+                self[nest_col].nest.to_flat().to_parquet(nest_path, engine='pyarrow', **kwargs)

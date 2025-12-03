@@ -61,11 +61,15 @@ class _SeriesFromNest(pd.Series):
         return _SeriesFromNest
 
     @property
-    def _constructor_expanddim(self) -> Self:  # type: ignore[name-defined] # noqa: F821
-        # Avoid cyclic import
-        from nested_pandas import NestedFrame
-
-        return NestedFrame
+    def _constructor_expanddim(self) ->Self:
+        """Return a constructor that will expand the Series to a DataFrame while preserving nest information."""
+        def constructor(*args, **kwargs):
+            result = pd.DataFrame(*args, **kwargs)
+            # Preserve the nest metadata by attaching it to the DataFrame
+            result.nest_name = self.nest_name
+            result.flat_nest = self.flat_nest
+            return result
+        return constructor
 
     # https://pandas.pydata.org/docs/development/extending.html#arithmetic-with-3rd-party-types
     # The __pandas_priority__ of Series is 3000, so give _SeriesFromNest a
@@ -156,8 +160,6 @@ class _NestedFieldResolver:
                     self._aliases[clean_id] = column
 
     def __getattr__(self, item_name: str):
-        if self._aliases:
-            item_name = self._aliases.get(item_name, item_name)
         if item_name in self._flat_nest:
             result = _SeriesFromNest(self._flat_nest[item_name])
             # Assigning these properties directly in order to avoid any complication
@@ -210,7 +212,7 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
     return result
 
 
-def _identify_aliases(expr: str) -> tuple[str, dict[str, str]]:
+def _identify_aliases(expr: str) ->tuple[str, dict[str, str]]:
     """
     Given an expression string, identify backtick-quoted names
     and replace them with cleaned names, returning the cleaned
@@ -218,12 +220,20 @@ def _identify_aliases(expr: str) -> tuple[str, dict[str, str]]:
     clean aliases to the original names.
     """
     aliases = {}
-
-    def sub_and_alias(match):
-        original = match.group(0)[1:-1]  # remove backticks
-        alias = clean_column_name(original)
-        if alias != original:
-            aliases[alias] = original
-        return alias
-
-    return _backtick_protected_names.sub(sub_and_alias, expr), aliases
+    cleaned_expr = expr
+    
+    # Find all backtick-quoted names
+    matches = _backtick_protected_names.findall(expr)
+    
+    for match in matches:
+        original_name = match[1:-1]  # Remove backticks
+        clean_name = clean_column_name(original_name)
+        
+        # Only create alias if cleaned name is different
+        if clean_name != original_name:
+            aliases[clean_name] = original_name
+        
+        # Replace backtick-quoted name with cleaned name in expression
+        cleaned_expr = cleaned_expr.replace(match, clean_name)
+    
+    return cleaned_expr, aliases
