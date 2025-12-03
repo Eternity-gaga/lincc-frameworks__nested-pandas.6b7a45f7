@@ -61,13 +61,14 @@ class NestedFrame(pd.DataFrame):
         return all_columns
 
     @property
-    def nested_columns(self) -> list:
+    @property
+    def nested_columns(self) ->list:
         """retrieves the base column names for all nested dataframes"""
-        nest_cols = []
+        nested_cols = []
         for column in self.columns:
             if isinstance(self.dtypes[column], NestedDtype):
-                nest_cols.append(column)
-        return nest_cols
+                nested_cols.append(column)
+        return nested_cols
 
     def _repr_html_(self) -> str | None:
         """Override html representation"""
