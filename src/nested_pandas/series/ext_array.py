@@ -179,9 +179,34 @@ def replace_with_mask(array: pa.ChunkedArray, mask: pa.BooleanArray, value: pa.A
     return pa.compute.if_else(mask, broadcast_value, array)
 
 
-def convert_df_to_pa_scalar(df: pd.DataFrame, *, pa_type: pa.DataType | None) -> pa.Scalar:
-    d = {column: series.values for column, series in df.to_dict("series").items()}
-    return pa.scalar(d, type=pa_type, from_pandas=True)
+def convert_df_to_pa_scalar(df: pd.DataFrame, *, pa_type: (pa.DataType | None)
+    ) ->pa.Scalar:
+    """Convert a pandas DataFrame to a PyArrow struct scalar containing list scalars.
+    
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The DataFrame to convert
+    pa_type : pa.DataType or None
+        The target PyArrow data type. If None, the type will be inferred.
+        
+    Returns
+    -------
+    pa.Scalar
+        A PyArrow struct scalar containing list scalars for each column
+    """
+    if df.empty or df is None or df is pd.NA:
+        return pa.scalar(None, type=pa_type, from_pandas=True)
+    
+    fields = {}
+    for col in df.columns:
+        # Convert each column to a list scalar
+        arr = pa.array(df[col])
+        fields[col] = pa.scalar(arr)
+    
+    # Create a struct scalar from the fields
+    scalar = pa.scalar(fields, type=pa_type)
+    return scalar
 
 
 class NestedExtensionArray(ExtensionArray):
@@ -505,7 +530,27 @@ class NestedExtensionArray(ExtensionArray):
                     return series.apply(repr)
 
                 def format_row(row):
-                    return ", ".join(f"{name}: {value}" for name, value in zip(row.index, row))
+                    """Format a row from a nested DataFrame for display purposes
+    
+                    Parameters
+                    ----------
+                    row : pd.Series
+                        A row from a DataFrame to be formatted
+        
+                    Returns
+                    -------
+                    str
+                        Formatted string representation of the row
+                    """
+                    formatted_pairs = []
+                    for col, val in row.items():
+                        if isinstance(val, str):
+                            # Add quotes around string values
+                            formatted_val = f"'{val}'"
+                        else:
+                            formatted_val = str(val)
+                        formatted_pairs.append(f"{col}={formatted_val}")
+                    return ", ".join(formatted_pairs)
 
                 # Format series to strings
                 df = df.apply(format_series, axis=0)
@@ -588,7 +633,7 @@ class NestedExtensionArray(ExtensionArray):
 
     # Adopted from ArrowExtensionArray
     def __setstate__(self, state):
-        state["_chunked_array"] = pa.chunked_array(state["_chunked_array"])
+        """Restore the object's state from the pickled state dictionary"""
         self.__dict__.update(state)
 
     # End of Additional magic methods #
