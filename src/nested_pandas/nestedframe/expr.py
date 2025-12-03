@@ -108,12 +108,29 @@ class _NestResolver(dict):
         return top_nest in self._outer.nested_columns
 
     def __getitem__(self, item):
-        top_nest = item if "." not in item else item.split(".")[0].strip()
-        if not super().__contains__(top_nest):
-            if top_nest not in self._outer.nested_columns:
-                raise KeyError(f"Unknown nest {top_nest}")
-            self._initialize_column_resolver(top_nest, self._outer)
-        return super().__getitem__(top_nest)
+        """Resolve a nested column name to its field resolver.
+    
+        Parameters
+        ----------
+        item : str
+            The name of the nested column to resolve (may include dots for nested fields)
+    
+        Returns
+        -------
+        _NestedFieldResolver
+            A resolver for the requested nested column
+    
+        Raises
+        ------
+        KeyError
+            If the requested column is not a nested column
+        """
+        top_nest = item.split('.')[0].strip()
+        if top_nest in self._outer.nested_columns:
+            if not super().__contains__(top_nest):
+                self._initialize_column_resolver(top_nest, self._outer)
+            return super().__getitem__(top_nest)
+        raise KeyError(f"'{item}' is not a nested column")
 
     def __setitem__(self, item, _):
         # Called to update the resolver with intermediate values.
@@ -138,22 +155,11 @@ class _NestedFieldResolver:
     """
 
     def __init__(self, nest_name: str, outer: NestedFrame):
+        """TODO: Implement this function"""
         self._nest_name = nest_name
-        # Save the outer frame with an eye toward repacking.
         self._outer = outer
-        # Flattened only once for every access of this particular nest
-        # within the expression.
-        self._flat_nest = outer[nest_name].nest.to_flat()
-        # Save aliases to any columns that are not identifier-like.
-        # If our given frame has aliases for identifiers, use these instead
-        # of generating our own.
-        self._aliases = getattr(outer, "_aliases", None)
-        if self._aliases is None:
-            self._aliases = {}
-            for column in self._flat_nest.columns:
-                clean_id = clean_column_name(column)
-                if clean_id != column:
-                    self._aliases[clean_id] = column
+        self._aliases = {}
+        self._flat_nest = outer._flattened_nests[nest_name]
 
     def __getattr__(self, item_name: str):
         if self._aliases:
@@ -189,7 +195,6 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
         return {getattr(node, "upper_name", ""): parents}
     if not isinstance(node, ops.Op):
         return {}
-    sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
     result: dict[str, list] = {}
     for source in sources:
         child = _subexprs_by_nest(parents, source)
