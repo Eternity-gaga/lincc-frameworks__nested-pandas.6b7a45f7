@@ -37,11 +37,6 @@ class NestedPandasExprVisitor(PandasExprVisitor):
         target = node.targets[0]
         if not isinstance(target.value, ast.Name):
             raise ValueError("Assignments to nested columns must be of the form `nested.col = ...`")
-        # target.value.id will be the name of the nest, target.attr is the column name.
-        # Describing the proper target for the assigner is enough for both overwrite and
-        # creation of new columns.  The assigner will be a string like "nested.col".
-        # This works both for the creation of new nest members and new nests.
-        self.assigner = f"{target.value.id}.{target.attr}"
         # Continue visiting.
         return self.visit(node.value, **kwargs)
 
@@ -104,7 +99,6 @@ class _NestResolver(dict):
             super().__setitem__(clean_id, _NestedFieldResolver(column, outer))
 
     def __contains__(self, item):
-        top_nest = item if "." not in item else item.split(".")[0].strip()
         return top_nest in self._outer.nested_columns
 
     def __getitem__(self, item):
