@@ -701,9 +701,9 @@ class NestedExtensionArray(ExtensionArray):
         return cls._from_sequence(scalars, dtype=dtype)
 
     @property
-    def _pyarrow_dtype(self) -> pa.StructType:
+    def _pyarrow_dtype(self) ->pa.StructType:
         """PyArrow data type of the extension array"""
-        return self._dtype.pyarrow_dtype
+        return self._chunked_array.type
 
     @property
     def _pyarrow_list_struct_dtype(self) -> pa.ListType:
@@ -885,6 +885,8 @@ class NestedExtensionArray(ExtensionArray):
         # TODO: optimize for the case when the input is a pa.ChunkedArray
 
         if keep_dtype:
+            pa_type = None
+        else:
             if field not in self.field_names:
                 raise ValueError(
                     "If keep_dtype is True, the field must exist in the series. "
@@ -892,8 +894,6 @@ class NestedExtensionArray(ExtensionArray):
                 )
             # Get the current element type of list-array
             pa_type = self._chunked_array.chunk(0).field(field).type.value_type
-        else:
-            pa_type = None
 
         if np.ndim(value) == 0:
             value = np.repeat(value, self.flat_length)
