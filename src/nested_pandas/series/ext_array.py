@@ -487,7 +487,7 @@ class NestedExtensionArray(ExtensionArray):
         """
         return type(self)(self._chunked_array, validate=False)
 
-    def _formatter(self, boxed: bool = False) -> Callable[[Any], str | None]:
+    def _formatter(self, boxed: bool = False) -> Callable[[Any], None | str]:
         if boxed:
 
             def box_formatter(value):
@@ -738,9 +738,10 @@ class NestedExtensionArray(ExtensionArray):
             validate_struct_list_array_for_equal_lengths(chunk)
 
     @classmethod
-    def from_arrow_ext_array(cls, array: ArrowExtensionArray) -> Self:  # type: ignore[name-defined] # noqa: F821
+    @classmethod
+    def from_arrow_ext_array(cls, array: ArrowExtensionArray) -> Self:
         """Create a NestedExtensionArray from pandas' ArrowExtensionArray"""
-        return cls(array._pa_array)
+        return cls(array._data)
 
     def to_arrow_ext_array(self, list_struct: bool = False) -> ArrowExtensionArray:
         """Convert the extension array to pandas' ArrowExtensionArray
@@ -1007,9 +1008,9 @@ class NestedExtensionArray(ExtensionArray):
         if np.size(value) != len(self):
             raise ValueError("The length of the input array must be equal to the length of the series")
         if isinstance(value, (pa.ChunkedArray, pa.Array)):
-            value = pa.compute.take(value, self.get_list_index())
-        else:
             value = np.repeat(value, self.list_lengths)
+        else:
+            value = pa.compute.take(value, self.get_list_index())
         return self.set_flat_field(field, value, keep_dtype=keep_dtype)
 
     def pop_fields(self, fields: Iterable[str]):
