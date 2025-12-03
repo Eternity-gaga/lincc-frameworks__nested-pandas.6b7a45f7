@@ -168,7 +168,7 @@ class _NestedFieldResolver:
         raise AttributeError(f"No attribute {item_name}")
 
 
-def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
+def _subexprs_by_nest(parents: list, node) ->dict[str, list]:
     """
     Given an expression which contains references to both base and nested
     columns, return a dictionary of the sub-expressions that should be
@@ -183,30 +183,35 @@ def _subexprs_by_nest(parents: list, node) -> dict[str, list]:
     it can be used to detect whether an expression is suitably structured
     for evaluation: the returned dictionary should have a single key.
     """
-    if isinstance(node, ops.Term) and not isinstance(node, ops.Constant):
-        if isinstance(node.value, _SeriesFromNest):
-            return {node.value.nest_name: parents}
-        return {getattr(node, "upper_name", ""): parents}
-    if not isinstance(node, ops.Op):
-        return {}
-    sources = [getattr(node, "lhs", None), getattr(node, "rhs", None)]
-    result: dict[str, list] = {}
-    for source in sources:
-        child = _subexprs_by_nest(parents, source)
-        for k, v in child.items():
-            result.setdefault(k, []).append(v)
-    # After a complete traversal across sources, check for any necessary splits.
-    # If it's homogenous, move the split-node up the tree.
-    if len(result) == 1:
-        # Let the record of each parent node drift up the tree,
-        # and merge the subtrees into a single node, since by definition,
-        # this node is homogeneous over all of its children, and can
-        # be evaluated in a single step.
-        result = {k: [node] for k in result}
-    # If the result is either empty or has more than one key, leave the result
-    # alone.  Each key represents a different nest (with a blank string for the base),
-    # and the value is the highest point in the expression tree where the expression
-    # was still within a single nest.
+    result = {}
+    
+    def _process_node(current_node):
+        if isinstance(current_node, ast.Attribute):
+            if isinstance(current_node.value, ast.Name):
+                # This is a potential nested column reference (nest.column)
+                nest_name = current_node.value.id
+                if parents:
+                    if nest_name not in result:
+                        result[nest_name] = []
+                    result[nest_name].extend(parents)
+        elif isinstance(current_node, ast.Name):
+            # This is a base column reference
+            if "" not in result:
+                result[""] = []
+            result[""].extend(parents)
+        
+        # Recurse through child nodes
+        for field, child in ast.iter_fields(current_node):
+            if isinstance(child, ast.AST):
+                new_parents = parents + [current_node]
+                _process_node(child)
+            elif isinstance(child, list):
+                for item in child:
+                    if isinstance(item, ast.AST):
+                        new_parents = parents + [current_node]
+                        _process_node(item)
+    
+    _process_node(node)
     return result
 
 
