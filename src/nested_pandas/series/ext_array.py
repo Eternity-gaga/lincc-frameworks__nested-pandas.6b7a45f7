@@ -505,7 +505,27 @@ class NestedExtensionArray(ExtensionArray):
                     return series.apply(repr)
 
                 def format_row(row):
-                    return ", ".join(f"{name}: {value}" for name, value in zip(row.index, row))
+                    """Format a row from a nested DataFrame for display purposes
+    
+                    Parameters
+                    ----------
+                    row : pd.Series
+                        A row from a DataFrame to be formatted
+        
+                    Returns
+                    -------
+                    str
+                        Formatted string representation of the row
+                    """
+                    formatted_pairs = []
+                    for col, val in row.items():
+                        if isinstance(val, str):
+                            # Add quotes around string values
+                            formatted_val = f"'{val}'"
+                        else:
+                            formatted_val = str(val)
+                        formatted_pairs.append(f"{col}={formatted_val}")
+                    return ", ".join(formatted_pairs)
 
                 # Format series to strings
                 df = df.apply(format_series, axis=0)
@@ -897,15 +917,6 @@ class NestedExtensionArray(ExtensionArray):
 
         if np.ndim(value) == 0:
             value = np.repeat(value, self.flat_length)
-
-        try:
-            pa_array = pa.array(value, from_pandas=True, type=pa_type)
-        except (ValueError, TypeError) as e:
-            raise TypeError(
-                f"New values must be convertible to the existing element pyarrow type, {pa_type}. "
-                "If you want to replace field with values of a new type, use series.nest.with_flat_field() "
-                "or NestedExtensionArray.set_flat_field(..., keep_dtype=False) instead."
-            ) from e
 
         if len(pa_array) != self.flat_length:
             raise ValueError("The input must be a struct_scalar or have the same length as the flat arrays")
