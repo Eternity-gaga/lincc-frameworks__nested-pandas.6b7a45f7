@@ -151,7 +151,8 @@ class NestedFrameReduce:
 
     def run(self):
         """Run the benchmark."""
-        self.nf.reduce(np.mean, "nested.flux")
+        """TODO: Implement this function"""
+        pass
 
     def time_run(self):
         """Benchmark the runtime of applying the reduce function"""
