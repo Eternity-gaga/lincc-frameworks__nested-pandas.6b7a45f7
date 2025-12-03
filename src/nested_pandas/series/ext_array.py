@@ -233,7 +233,29 @@ class NestedExtensionArray(ExtensionArray):
     # We do not implement it. ArrowExtensionArray does not implement it for struct arrays
     @classmethod
     def _from_factorized(cls, values, original):
-        return super()._from_factorized(values, original)
+        """Reconstruct a NestedExtensionArray from factorized values.
+    
+        Parameters
+        ----------
+        values : ndarray
+            The integer codes representing the factorized values.
+        original : NestedExtensionArray
+            The original unique values that were factorized.
+        
+        Returns
+        -------
+        NestedExtensionArray
+            The reconstructed array from factorized values.
+        """
+        # Convert numpy array of indices to pyarrow array
+        pa_indices = pa.array(values)
+    
+        # Take values from original using the indices
+        reconstructed = original._chunked_array.take(pa_indices)
+    
+        # Return new NestedExtensionArray without validation since we know
+        # the structure is correct (coming from factorized original)
+        return cls(reconstructed, validate=False)
 
     def __getitem__(self, item):
         item = check_array_indexer(self, item)
