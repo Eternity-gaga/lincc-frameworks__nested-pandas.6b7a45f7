@@ -117,6 +117,18 @@ class NestedFrame(pd.DataFrame):
 
         # Create a mapping function to retrieve original index
         def map_true_index(index):
+            """Maps the displayed index back to the original index values
+    
+            Parameters
+            ----------
+            index : int
+                The current index value in the HTML representation
+        
+            Returns
+            -------
+            Any
+                The original index value from the NestedFrame's index
+            """
             return index_values[index]
 
         repr = repr.format_index(map_true_index, axis=0)
