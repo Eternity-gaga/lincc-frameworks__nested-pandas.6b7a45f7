@@ -631,17 +631,10 @@ class NestedFrame(pd.DataFrame):
             target = str(subset_target)
         return target, subset
 
-    def dropna(
-        self,
-        *,
-        axis: Axis = 0,
-        how: AnyAll | lib.NoDefault = no_default,
-        thresh: int | lib.NoDefault = no_default,
-        on_nested: bool = False,
-        subset: IndexLabel | None = None,
-        inplace: bool = False,
-        ignore_index: bool = False,
-    ) -> NestedFrame | None:
+    def dropna(self, *, axis: Axis=0, how: (AnyAll | lib.NoDefault)=no_default,
+        thresh: (int | lib.NoDefault)=no_default, on_nested: bool=False, subset:
+        (IndexLabel | None)=None, inplace: bool=False, ignore_index: bool=False
+        ) ->(NestedFrame | None):
         """
         Remove missing values for one layer of the NestedFrame.
 
@@ -697,41 +690,54 @@ class NestedFrame(pd.DataFrame):
         to a single layer, multi-layer operations are not supported at this
         time.
         """
-
-        # determine target dataframe
+        # Resolve target layer (base or nested column name)
         target, subset = self._resolve_dropna_target(on_nested, subset)
-
+    
+        # For base columns, delegate to pandas' dropna
         if target == "base":
             return super().dropna(
-                axis=axis, how=how, thresh=thresh, subset=subset, inplace=inplace, ignore_index=ignore_index
-            )
-        if ignore_index:
-            raise ValueError("ignore_index is not supported for nested columns")
-        if subset is not None:
-            subset = [col.split(".")[-1] for col in subset]
-        target_flat = self[target].nest.to_flat()
-        target_flat = target_flat.set_index(self[target].array.get_list_index())
-        if inplace:
-            target_flat.dropna(
                 axis=axis,
                 how=how,
                 thresh=thresh,
                 subset=subset,
-                inplace=True,
+                inplace=inplace,
+                ignore_index=ignore_index
             )
+    
+        # For nested columns
         else:
-            target_flat = target_flat.dropna(
-                axis=axis,
-                how=how,
-                thresh=thresh,
-                subset=subset,
-                inplace=False,
-            )
-        new_df = self._set_filtered_flat_df(nest_name=target, flat_df=target_flat)
-        if inplace:
-            self._update_inplace(new_df)
-            return None
-        return new_df
+            # Get the flat version of the nested column
+            target_flat = self[target].nest.to_flat()
+            # Set the list index as the index for proper grouping
+            list_index = self[target].array.get_list_index()
+            target_flat = target_flat.set_index(list_index)
+        
+            # Apply dropna to the flat dataframe
+            if subset:
+                # Convert subset columns to just field names (remove nested prefix)
+                subset_fields = [col.split('.')[-1] for col in subset]
+                target_flat = target_flat.dropna(
+                    axis=axis,
+                    how=how,
+                    thresh=thresh,
+                    subset=subset_fields,
+                    inplace=False
+                )
+            else:
+                target_flat = target_flat.dropna(
+                    axis=axis,
+                    how=how,
+                    thresh=thresh,
+                    inplace=False
+                )
+        
+            # Repack the filtered flat dataframe back into the nested structure
+            new_df = self._set_filtered_flat_df(nest_name=target, flat_df=target_flat)
+        
+            if inplace:
+                self._update_inplace(new_df)
+                return None
+            return new_df
 
     def sort_values(
         self,
