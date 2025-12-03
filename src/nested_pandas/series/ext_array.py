@@ -755,9 +755,29 @@ class NestedExtensionArray(ExtensionArray):
             return ArrowExtensionArray(self._list_array)
         return ArrowExtensionArray(self._chunked_array)
 
-    def _replace_chunked_array(self, pa_array: pa.ChunkedArray, *, validate: bool) -> None:
-        if validate:
+    def _replace_chunked_array(self, pa_array: pa.ChunkedArray, *, validate: bool
+        ) ->None:
+        """Replace the underlying PyArrow ChunkedArray with a new one.
+
+        Parameters
+        ----------
+        pa_array : pa.ChunkedArray
+            The new PyArrow ChunkedArray to use.
+        validate : bool
+            Whether to validate the new array.
+        """
+        if isinstance(pa_array, pa.Array):
+            pa_array = pa.chunked_array([pa_array])
+
+        # Convert list-struct array to struct-list array if needed
+        if is_pa_type_a_list(pa_array.type):
+            struct_chunks = []
+            for list_chunk in pa_array.iterchunks():
+                struct_chunks.append(transpose_list_struct_array(list_chunk))
+            pa_array = pa.chunked_array(struct_chunks)
+        elif validate:
             self._validate(pa_array)
+
         self._chunked_array = pa_array
         self._dtype = NestedDtype(pa_array.type)
 
