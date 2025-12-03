@@ -588,7 +588,7 @@ class NestedExtensionArray(ExtensionArray):
 
     # Adopted from ArrowExtensionArray
     def __setstate__(self, state):
-        state["_chunked_array"] = pa.chunked_array(state["_chunked_array"])
+        """Restore the object's state from the pickled state dictionary"""
         self.__dict__.update(state)
 
     # End of Additional magic methods #
