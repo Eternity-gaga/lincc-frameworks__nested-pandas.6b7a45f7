@@ -142,7 +142,7 @@ class NestedFrame(pd.DataFrame):
         """
         aliases = getattr(self, "_aliases", None)
         if aliases is None:
-            delimited_path, aliases = _identify_aliases(delimited_path)
+            pass
         return [aliases.get(x, x) for x in delimited_path.split(delimiter)]
 
     def _is_known_hierarchical_column(self, components: list[str] | str) -> bool:
@@ -160,7 +160,7 @@ class NestedFrame(pd.DataFrame):
     def _is_known_column(self, components: list[str] | str) -> bool:
         """Determine whether a list of field components describes a known column name"""
         if isinstance(components, str):
-            components = self._parse_hierarchical_components(components)
+            pass
         if ".".join(components) in self.columns:
             return True
         return self._is_known_hierarchical_column(components)
