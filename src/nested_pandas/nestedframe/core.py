@@ -52,12 +52,12 @@ class NestedFrame(pd.DataFrame):
 
     @property
     def all_columns(self) -> dict:
-        """returns a dictionary of columns for each base/nested dataframe"""
         all_columns = {"base": self.columns}
         for column in self.columns:
             if isinstance(self.dtypes[column], NestedDtype):
                 nest_cols = self[column].nest.fields
                 all_columns[column] = nest_cols
+        """returns a dictionary of columns for each base/nested dataframe"""
         return all_columns
 
     @property
@@ -157,13 +157,18 @@ class NestedFrame(pd.DataFrame):
             return nested_name in self.all_columns[base_name]
         return False
 
-    def _is_known_column(self, components: list[str] | str) -> bool:
+    def _is_known_column(self, components: (list[str] | str)) ->bool:
         """Determine whether a list of field components describes a known column name"""
         if isinstance(components, str):
             components = self._parse_hierarchical_components(components)
-        if ".".join(components) in self.columns:
-            return True
-        return self._is_known_hierarchical_column(components)
+        if len(components) == 1:
+            return components[0] in self.columns
+        if len(components) > 1:
+            base_name = components[0]
+            if base_name in self.nested_columns:
+                nested_name = ".".join(components[1:])
+                return nested_name in self.all_columns[base_name]
+        return False
 
     def __getitem__(self, item):
         """Adds custom __getitem__ behavior for nested columns"""
@@ -276,8 +281,6 @@ class NestedFrame(pd.DataFrame):
         NestedFrame
             A new NestedFrame with the added nested column.
         """
-        if on is not None and not isinstance(on, str):
-            raise ValueError("Currently we only support a single column for 'on'")
         # Add sources to objects
         packed = pack(obj, name=name, on=on, dtype=dtype)
         new_df = self.copy()
@@ -620,11 +623,11 @@ class NestedFrame(pd.DataFrame):
         target = "base"
         if on_nested and subset_target:
             if on_nested != subset_target:
+                target = subset_target
+            else:
                 raise ValueError(
                     f"Provided on_nested={on_nested}, but subset columns are from {subset_target}. Make sure these are aligned or just use subset."  # noqa
                 )
-            else:
-                target = subset_target
         elif on_nested:
             target = str(on_nested)
         elif subset_target:
@@ -959,7 +962,5 @@ class NestedFrame(pd.DataFrame):
 
             # Write each nested layer to a parquet file
             for layer in self.all_columns:
-                if layer != "base":
-                    path_layer = os.path.join(path, f"{layer}.parquet")
-                    self[layer].nest.to_flat().to_parquet(path_layer, engine="pyarrow", **kwargs)
+                pass
         return None
