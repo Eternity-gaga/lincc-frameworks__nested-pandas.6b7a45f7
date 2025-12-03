@@ -236,33 +236,54 @@ class NestedExtensionArray(ExtensionArray):
         return super()._from_factorized(values, original)
 
     def __getitem__(self, item):
-        item = check_array_indexer(self, item)
+        """Select a subset of the nested array.
 
-        if isinstance(item, np.ndarray):
-            if len(item) == 0:
-                return type(self)(pa.chunked_array([], type=self._chunked_array.type), validate=False)
-            pa_item = pa.array(item)
-            if item.dtype.kind in "iu":
-                return type(self)(self._chunked_array.take(pa_item), validate=False)
-            if item.dtype.kind == "b":
-                return type(self)(self._chunked_array.filter(pa_item), validate=False)
-            # It should be covered by check_array_indexer above
-            raise IndexError(
-                "Only integers, slices and integer or boolean arrays are valid indices."
-            )  # pragma: no cover
+        Parameters
+        ----------
+        item : int, slice, or array-like
+            The indexer to use for selection.
+
+        Returns
+        -------
+        pd.DataFrame or NestedExtensionArray
+            If item is a scalar, returns a single DataFrame.
+            If item is array-like, returns a new NestedExtensionArray.
+        """
+        item = check_array_indexer(self, item)
 
         if isinstance(item, tuple):
             item = unpack_tuple_and_ellipses(item)
 
-        if item is Ellipsis:
-            item = slice(None)
+        if isinstance(item, (int, np.integer)):
+            if item < 0:
+                item += len(self)
+            if item < 0 or item >= len(self):
+                raise IndexError("index out of bounds")
+            value = self._chunked_array[item]
+            return self._convert_struct_scalar_to_df(value, copy=False)
 
-        scalar_or_array = self._chunked_array[item]
-        if isinstance(scalar_or_array, pa.StructScalar):
-            return self._convert_struct_scalar_to_df(scalar_or_array, copy=False)
-        # Logically, it must be a pa.ChunkedArray if it is not a scalar
-        pa_array = cast(pa.ChunkedArray, scalar_or_array)
-        return type(self)(pa_array, validate=False)
+        if isinstance(item, slice):
+            return type(self)(self._chunked_array[item], validate=False)
+
+        if isinstance(item, np.ndarray) and item.dtype.kind == "b":
+            if len(item) != len(self):
+                raise IndexError(
+                    f"Boolean index has wrong length: {len(item)} instead of {len(self)}"
+                )
+            return type(self)(self._chunked_array.filter(pa.array(item)), validate=False)
+
+        if isinstance(item, (np.ndarray, list)):
+            if isinstance(item, list):
+                item = np.array(item)
+            if item.dtype.kind == "b":
+                return self[item]  # Recursively handle boolean array
+            if item.dtype.kind in "iu":
+                return type(self)(self._chunked_array.take(item), validate=False)
+            raise IndexError("Arrays used as indices must be integer or boolean")
+
+        raise IndexError(
+            "Only integers, slices and integer or boolean arrays are valid indices."
+        )
 
     def __setitem__(self, key, value) -> None:
         # TODO: optimize for many chunks
