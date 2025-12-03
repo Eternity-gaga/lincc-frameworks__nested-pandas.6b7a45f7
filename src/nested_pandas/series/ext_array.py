@@ -701,9 +701,9 @@ class NestedExtensionArray(ExtensionArray):
         return cls._from_sequence(scalars, dtype=dtype)
 
     @property
-    def _pyarrow_dtype(self) -> pa.StructType:
+    def _pyarrow_dtype(self) ->pa.StructType:
         """PyArrow data type of the extension array"""
-        return self._dtype.pyarrow_dtype
+        return self._chunked_array.type
 
     @property
     def _pyarrow_list_struct_dtype(self) -> pa.ListType:
@@ -897,15 +897,6 @@ class NestedExtensionArray(ExtensionArray):
 
         if np.ndim(value) == 0:
             value = np.repeat(value, self.flat_length)
-
-        try:
-            pa_array = pa.array(value, from_pandas=True, type=pa_type)
-        except (ValueError, TypeError) as e:
-            raise TypeError(
-                f"New values must be convertible to the existing element pyarrow type, {pa_type}. "
-                "If you want to replace field with values of a new type, use series.nest.with_flat_field() "
-                "or NestedExtensionArray.set_flat_field(..., keep_dtype=False) instead."
-            ) from e
 
         if len(pa_array) != self.flat_length:
             raise ValueError("The input must be a struct_scalar or have the same length as the flat arrays")
