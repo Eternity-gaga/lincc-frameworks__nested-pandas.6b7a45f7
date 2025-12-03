@@ -454,38 +454,44 @@ class NestedFrame(pd.DataFrame):
         self._aliases = None
         return answer
 
-    def extract_nest_names(
-        self,
-        expr: str,
-        local_dict=None,
-        global_dict=None,
-        resolvers=(),
-        level: int = 0,
-        target=None,
-        **kwargs,
-    ) -> set[str]:
+    def extract_nest_names(self, expr: str, local_dict=None, global_dict=None,
+        resolvers=(), level: int=0, target=None, **kwargs) ->set[str]:
         """
         Given a string expression, parse it and visit the resulting expression tree,
         surfacing the nesting types.  The purpose is to identify expressions that attempt
         to mix base and nested columns, or columns from two different nests.
         """
-        index_resolvers = self._get_index_resolvers()
-        column_resolvers = self._get_cleaned_column_resolvers()
-        resolvers = resolvers + (_NestResolver(self), column_resolvers, index_resolvers)
-        # Parser needs to be the "nested-pandas" parser.
-        # We also need the same variable context that eval() will have, so that
-        # backtick-quoted names are substituted as expected.
-        env = ensure_scope(
-            level + 1,
-            global_dict=global_dict,
-            local_dict=local_dict,
-            resolvers=resolvers,
-            target=target,
-        )
-        parsed_expr = Expr(expr, parser="nested-pandas", env=env)
-        expr_tree = parsed_expr.terms
-        separable = _subexprs_by_nest([], expr_tree)
-        return set(separable.keys())
+        from pandas.core.computation.ops import Term
+        from pandas.core.computation.expr import Expr
+    
+        # Parse the expression into an AST
+        expr_obj = Expr(expr, engine="python", parser="pandas")
+        parsed = expr_obj.parse()
+    
+        nest_names = set()
+    
+        # Recursive function to traverse the AST
+        def visit(node):
+            nonlocal nest_names
+            if isinstance(node, Term):
+                # Handle column references
+                name = node.value
+                if isinstance(name, str):
+                    components = self._parse_hierarchical_components(name)
+                    if len(components) > 1:
+                        # It's a nested column reference
+                        nest_name = components[0]
+                        if nest_name in self.nested_columns:
+                            nest_names.add(nest_name)
+            elif hasattr(node, "operands"):
+                # Recursively visit all operands
+                for operand in node.operands:
+                    visit(operand)
+    
+        # Start traversal from root node
+        visit(parsed)
+    
+        return nest_names
 
     def query(self, expr: str, *, inplace: bool = False, **kwargs) -> NestedFrame | None:
         """
