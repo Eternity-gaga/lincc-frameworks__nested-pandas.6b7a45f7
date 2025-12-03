@@ -123,7 +123,8 @@ def _is_called_from_ext_array_fmter_fmt_strings():
     bool
     """
     if not BOXED_NESTED_EXTENSION_ARRAY_FORMAT_TRICK:
-        raise RuntimeError("Set BOXED_NESTED_EXTENSION_ARRAY_FORMAT_TRICK to True")
+        return False
+    from pandas.io.formats.format import _ExtensionArrayFormatter
     return _is_called_from_func(_ExtensionArrayFormatter._format_strings)
 
 
