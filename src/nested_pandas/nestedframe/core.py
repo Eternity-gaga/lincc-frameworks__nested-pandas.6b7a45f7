@@ -87,10 +87,6 @@ class NestedFrame(pd.DataFrame):
             # Means that the column labels will not be shown
             if chunk is None:
                 return None
-            # Render header separately to keep data aligned
-            output = chunk.head(0).to_html(
-                max_rows=0, max_cols=5, show_dimensions=False, index=False, header=True
-            )
             # Then add a preview row
             output += repack_row(chunk)
             return output
