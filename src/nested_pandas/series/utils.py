@@ -166,7 +166,7 @@ def transpose_list_struct_type(t: pa.ListType) -> pa.StructType:
     return struct_type
 
 
-def transpose_list_struct_array(array: pa.ListArray) -> pa.StructArray:
+def transpose_list_struct_array(array: pa.ListArray) ->pa.StructArray:
     """Converts a list-array of structs into a struct-array of lists.
 
     Parameters
@@ -179,11 +179,20 @@ def transpose_list_struct_array(array: pa.ListArray) -> pa.StructArray:
     pa.StructArray
         Struct array of lists.
     """
-    offsets, values = array.offsets, array.values
-
-    fields = []
-    for field_values in values.flatten():
-        list_array = pa.ListArray.from_arrays(offsets, field_values)
-        fields.append(list_array)
-
-    return pa.StructArray.from_arrays(fields, names=array.type.value_type.names)
+    if not is_pa_type_a_list(array.type):
+        raise ValueError(f"Expected a ListArray, got {array.type}")
+    
+    struct_type = cast(pa.StructType, array.type.value_type)
+    offsets = array.offsets
+    
+    # For each field in the struct, create a list array
+    field_arrays = []
+    for field in struct_type:
+        # Get all values for this field from the structs
+        field_values = array.values.field(field.name)
+        # Create a new list array for this field using original offsets
+        field_list = pa.ListArray.from_arrays(offsets, field_values)
+        field_arrays.append(field_list)
+    
+    # Create a struct array from all the field list arrays
+    return pa.StructArray.from_arrays(field_arrays, names=struct_type.names)
