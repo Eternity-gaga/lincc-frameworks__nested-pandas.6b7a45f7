@@ -408,7 +408,7 @@ class NestedFrame(pd.DataFrame):
         else:
             return NestedFrame(packed_df.to_frame())
 
-    def eval(self, expr: str, *, inplace: bool = False, **kwargs) -> Any | None:
+    def eval(self, expr: str, *, inplace: bool=False, **kwargs) ->(Any | None):
         """
 
         Evaluate a string describing operations on NestedFrame columns.
@@ -444,15 +444,57 @@ class NestedFrame(pd.DataFrame):
         --------
         https://pandas.pydata.org/docs/reference/api/pandas.eval.html
         """
-        _, aliases = _identify_aliases(expr)
-        self._aliases: dict[str, str] | None = aliases
-
-        kwargs["resolvers"] = tuple(kwargs.get("resolvers", ())) + (_NestResolver(self),)
-        kwargs["inplace"] = inplace
-        kwargs["parser"] = "nested-pandas"
-        answer = super().eval(expr, **kwargs)
-        self._aliases = None
-        return answer
+        # Check if the expression contains an assignment
+        contains_assignment = "=" in expr.replace("==", "").replace("!=", "").replace("<=", "").replace(">=", "")
+    
+        # Get the nest names involved in the expression
+        nest_names = self.extract_nest_names(expr, **kwargs)
+    
+        if len(nest_names) > 1:
+            raise ValueError("Expressions cannot target multiple structs/layers simultaneously")
+    
+        # If no nested columns are involved, use pandas' eval
+        if not nest_names or nest_names == {"base"}:
+            return super().eval(expr, inplace=inplace, **kwargs)
+    
+        # For nested columns, we need to unpack the relevant nest
+        nest_name = nest_names.pop()
+        flat_nest = self[nest_name].nest.to_flat()
+    
+        # Create a temporary frame with the unpacked nest columns
+        temp_frame = self.drop(columns=[nest_name]).join(flat_nest)
+    
+        # Evaluate the expression on the temporary frame
+        result = temp_frame.eval(expr, inplace=False, **kwargs)
+    
+        # Handle assignment case
+        if contains_assignment:
+            # If inplace, update the original frame
+            if inplace:
+                # For nested column assignment, we need to repack the result
+                if isinstance(result, _SeriesFromNest):
+                    new_nested = result.nest_name
+                    new_field = result.field_name
+                    self[new_nested] = self[new_nested].nest.with_flat_field(new_field, result)
+                else:
+                    # For base column assignment, just update normally
+                    for col in result.columns:
+                        self[col] = result[col]
+                return None
+            else:
+                # Return a new frame with the changes
+                new_frame = self.copy()
+                if isinstance(result, _SeriesFromNest):
+                    new_nested = result.nest_name
+                    new_field = result.field_name
+                    new_frame[new_nested] = new_frame[new_nested].nest.with_flat_field(new_field, result)
+                else:
+                    for col in result.columns:
+                        new_frame[col] = result[col]
+                return new_frame
+    
+        # For non-assignment expressions, return the result directly
+        return result
 
     def extract_nest_names(
         self,
@@ -908,11 +950,6 @@ class NestedFrame(pd.DataFrame):
             extra_args = args[len(requested_columns) :]
 
         iterators = []
-        for layer, col in requested_columns:
-            if layer == "base":
-                iterators.append(self[col])
-            else:
-                iterators.append(self[layer].array.iter_field_lists(col))
 
         results = [func(*cols, *extra_args, **kwargs) for cols in zip(*iterators)]
         return NestedFrame(results, index=self.index)
