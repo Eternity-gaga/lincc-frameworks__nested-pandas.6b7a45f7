@@ -265,53 +265,72 @@ class NestedExtensionArray(ExtensionArray):
         return type(self)(pa_array, validate=False)
 
     def __setitem__(self, key, value) -> None:
-        # TODO: optimize for many chunks
-        # https://github.com/lincc-frameworks/nested-pandas/issues/53
+        """Set values in the array using index-based assignment.
 
+        Parameters
+        ----------
+        key : int, slice, or array-like
+            The index or indices to set.
+        value : scalar or array-like
+            The value(s) to set.
+        """
         key = check_array_indexer(self, key)
-
-        if isinstance(key, tuple):
-            key = unpack_tuple_and_ellipses(key)
-
-        if not isinstance(key, np.ndarray):
-            np_mask = np.zeros(len(self), dtype=np.bool_)
-            np_mask[key] = True
-            key = np_mask
-
-        if len(key) == 0:
-            return
-
-        argsort: np.ndarray | None = None
-        if key.dtype.kind in "iu":
-            _, argsort = np.unique(key, return_index=True)
-            np_mask = np.zeros(len(self), dtype=np.bool_)
-            np_mask[key] = True
-            pa_mask = pa.array(np_mask)
-        elif key.dtype.kind == "b":
-            pa_mask = pa.array(key)
-        # Should be covered by check_array_indexer
-        else:  # pragma: no cover
-            raise IndexError(
-                "Only integers, slices and integer or boolean arrays are valid indices."
-            )  # pragma: no cover
-
-        # Try to convert to struct_scalar first, if it fails, convert to array
-        try:
-            scalar = self._box_pa_scalar(value, pa_type=self._pyarrow_dtype)
-        except (ValueError, TypeError):
-            # Copy will happen later in replace_with_mask() anyway
-            value = self._box_pa_array(value, pa_type=self._pyarrow_dtype)
+    
+        # Convert value to appropriate PyArrow type
+        pa_value = self._box_pa_array(value, pa_type=self._pyarrow_dtype)
+    
+        if isinstance(key, (int, np.integer)):
+            # Convert single index to array
+            key = [key]
+            if isinstance(pa_value, pa.ChunkedArray):
+                if len(pa_value) != 1:
+                    raise ValueError("Length of value must be 1 for integer index")
+                pa_value = pa_value.chunk(0)[0]
+            else:
+                if len(pa_value) != 1:
+                    raise ValueError("Length of value must be 1 for integer index")
+                pa_value = pa_value[0]
+    
+        if isinstance(key, slice):
+            # Convert slice to indices
+            key = np.arange(len(self))[key]
+    
+        if isinstance(key, (list, np.ndarray)):
+            if isinstance(key, np.ndarray) and key.dtype.kind == 'b':
+                # Boolean mask case
+                if len(key) != len(self):
+                    raise ValueError("Boolean index did not match indexed array")
+                if isinstance(pa_value, (pa.Array, pa.ChunkedArray)):
+                    if len(pa_value) != len(self):
+                        raise ValueError("Length of value must match length of array")
+                    # Use replace_with_mask for boolean indexing
+                    mask = pa.array(key)
+                    self._chunked_array = replace_with_mask(self._chunked_array, mask, pa_value)
+                else:
+                    # Scalar case - broadcast
+                    mask = pa.array(key)
+                    broadcast_value = pa.array([pa_value] * len(self))
+                    self._chunked_array = replace_with_mask(self._chunked_array, mask, broadcast_value)
+            else:
+                # Integer array case
+                if isinstance(pa_value, (pa.Array, pa.ChunkedArray)):
+                    if len(pa_value) != len(key):
+                        raise ValueError("Length of value must match length of index")
+                    # Use take and scatter for integer indexing
+                    indices = pa.array(key)
+                    self._chunked_array = pa.compute.take(self._chunked_array, indices)
+                    self._chunked_array = pa.compute.replace_with_mask(self._chunked_array, None, pa_value)
+                else:
+                    # Scalar case - broadcast
+                    indices = pa.array(key)
+                    broadcast_value = pa.array([pa_value] * len(key))
+                    self._chunked_array = pa.compute.replace_with_mask(
+                        self._chunked_array, 
+                        pa.compute.is_in(indices, pa.array(range(len(self)))), 
+                        broadcast_value
+                    )
         else:
-            # Our replace_with_mask implementation doesn't work with scalars
-            value = pa.array([scalar] * pa.compute.sum(pa_mask).as_py())
-
-        if argsort is not None:
-            value = value.take(argsort)
-
-        # We cannot use pa.compute.replace_with_mask(), it is not implemented for struct arrays:
-        # https://github.com/apache/arrow/issues/29558
-        # self._chunked_array = pa.compute.replace_with_mask(self._chunked_array, pa_mask, value)
-        self._chunked_array = replace_with_mask(self._chunked_array, pa_mask, value)
+            raise IndexError("Invalid index type")
 
     def __len__(self) -> int:
         return len(self._chunked_array)
