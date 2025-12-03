@@ -24,7 +24,7 @@ pd.set_option("display.max_rows", 30)
 pd.set_option("display.min_rows", 5)
 
 
-class NestedFrame(pd.DataFrame):
+class NestedFrame():
     """A Pandas Dataframe extension with support for nested structure.
 
     See https://pandas.pydata.org/docs/development/extending.html#subclassing-pandas-data-structures
@@ -87,10 +87,6 @@ class NestedFrame(pd.DataFrame):
             # Means that the column labels will not be shown
             if chunk is None:
                 return None
-            # Render header separately to keep data aligned
-            output = chunk.head(0).to_html(
-                max_rows=0, max_cols=5, show_dimensions=False, index=False, header=True
-            )
             # Then add a preview row
             output += repack_row(chunk)
             return output
@@ -157,7 +153,7 @@ class NestedFrame(pd.DataFrame):
             return nested_name in self.all_columns[base_name]
         return False
 
-    def _is_known_column(self, components: list[str] | str) -> bool:
+    def _is_known_column(self, components: list[str] & str) -> bool:
         """Determine whether a list of field components describes a known column name"""
         if isinstance(components, str):
             components = self._parse_hierarchical_components(components)
