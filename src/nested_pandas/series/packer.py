@@ -24,11 +24,11 @@ N_ROWS_INFER_DTYPE = 1000
 
 def pack(
     obj,
-    name: str | None = None,
+    name: None | str = None,
     *,
     index=None,
-    on: None | str | list[str] = None,
-    dtype: NestedDtype | pd.ArrowDtype | pa.DataType | None = None,
+    on: str | None | list[str] = None,
+    dtype: pd.ArrowDtype | NestedDtype | pa.DataType | None = None,
 ) -> pd.Series:
     """Pack a "flat" dataframe or a sequence of dataframes into a "nested" series.
 
@@ -98,13 +98,9 @@ def pack_flat(df: pd.DataFrame, name: str | None = None, *, on: None | str | lis
     return pack_sorted_df_into_struct(sorted_flat, name=name)
 
 
-def pack_seq(
-    sequence: Sequence,
-    name: str | None = None,
-    *,
-    index: object = None,
-    dtype: NestedDtype | pd.ArrowDtype | pa.DataType | None = None,
-) -> pd.Series:
+def pack_seq(sequence: Sequence, name: (str | None)=None, *, index: object=
+    None, dtype: (NestedDtype | pd.ArrowDtype | pa.DataType | None)=None
+    ) ->pd.Series:
     """Pack a sequence of "flat" dataframes into a "nested" series.
 
     Parameters
@@ -124,14 +120,39 @@ def pack_seq(
     pd.Series
         Output series.
     """
-    if isinstance(sequence, pd.Series):
-        if index is None:
-            index = sequence.index
-        if name is None:
-            name = sequence.name
-
-    ext_array = NestedExtensionArray.from_sequence(sequence, dtype=dtype)
-    series = pd.Series(ext_array, index=index, name=name, copy=False)
+    # Find first non-missing dataframe to infer dtype if needed
+    if dtype is None:
+        for item in sequence:
+            if isinstance(item, pd.DataFrame):
+                dtype = NestedDtype.from_frame(item)
+                break
+    
+    # Convert each item in sequence to appropriate pyarrow structure
+    struct_scalars = []
+    for item in sequence:
+        if item is None or pd.isna(item):
+            # Create null struct scalar if dtype is known
+            if dtype is not None:
+                struct_scalars.append(pa.scalar(None, type=dtype.storage_type))
+            else:
+                struct_scalars.append(None)
+        elif isinstance(item, pd.DataFrame):
+            # Convert dataframe to struct scalar
+            struct_dict = {col: pa.array(item[col]) for col in item.columns}
+            struct_scalars.append(pa.StructScalar.from_py(struct_dict))
+        else:
+            raise ValueError(f"Unsupported type in sequence: {type(item)}")
+    
+    # Create array from scalars
+    if dtype is not None:
+        struct_array = pa.array(struct_scalars, type=dtype.storage_type)
+    else:
+        struct_array = pa.array(struct_scalars)
+    
+    # Create extension array and series
+    ext_array = NestedExtensionArray(struct_array)
+    series = pd.Series(ext_array, index=index, name=name)
+    
     return series
 
 
@@ -233,7 +254,7 @@ def pack_lists(df: pd.DataFrame, name: str | None = None, *, validate: bool = Tr
     )
 
 
-def view_sorted_df_as_list_arrays(df: pd.DataFrame) -> pd.DataFrame:
+def view_sorted_df_as_list_arrays(df: pd.DataFrame) ->pd.DataFrame:
     """Make a nested array representation of a "flat" dataframe.
 
     Parameters
@@ -250,17 +271,27 @@ def view_sorted_df_as_list_arrays(df: pd.DataFrame) -> pd.DataFrame:
     if not df.index.is_monotonic_increasing:
         raise ValueError("The index of the input dataframe must be sorted")
 
-    offset_array = calculate_sorted_index_offsets(df.index)
-    unique_index = df.index[offset_array[:-1]]
+    # Calculate offsets for the sorted index
+    offset = calculate_sorted_index_offsets(df.index)
+    unique_index = df.index[offset[:-1]]
 
-    series_ = {
-        column: view_sorted_series_as_list_array(df[column], offset_array, unique_index)
-        for column in df.columns
-    }
+    # Convert each column to list array
+    result = {}
+    for col in df.columns:
+        series = df[col]
+        flat_array = pa.array(series, from_pandas=True)
+        if isinstance(flat_array, pa.ChunkedArray):
+            flat_array = flat_array.combine_chunks()
+        list_array = pa.ListArray.from_arrays(offset, flat_array)
+        result[col] = pd.Series(
+            list_array,
+            dtype=pd.ArrowDtype(list_array.type),
+            index=unique_index,
+            copy=False,
+            name=col,
+        )
 
-    df = pd.DataFrame(series_)
-
-    return df
+    return pd.DataFrame(result, index=unique_index)
 
 
 def view_sorted_series_as_list_array(

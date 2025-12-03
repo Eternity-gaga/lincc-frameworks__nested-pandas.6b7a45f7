@@ -179,9 +179,34 @@ def replace_with_mask(array: pa.ChunkedArray, mask: pa.BooleanArray, value: pa.A
     return pa.compute.if_else(mask, broadcast_value, array)
 
 
-def convert_df_to_pa_scalar(df: pd.DataFrame, *, pa_type: pa.DataType | None) -> pa.Scalar:
-    d = {column: series.values for column, series in df.to_dict("series").items()}
-    return pa.scalar(d, type=pa_type, from_pandas=True)
+def convert_df_to_pa_scalar(df: pd.DataFrame, *, pa_type: (pa.DataType | None)
+    ) ->pa.Scalar:
+    """Convert a pandas DataFrame to a PyArrow struct scalar containing list scalars.
+    
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The DataFrame to convert
+    pa_type : pa.DataType or None
+        The target PyArrow data type. If None, the type will be inferred.
+        
+    Returns
+    -------
+    pa.Scalar
+        A PyArrow struct scalar containing list scalars for each column
+    """
+    if df.empty or df is None or df is pd.NA:
+        return pa.scalar(None, type=pa_type, from_pandas=True)
+    
+    fields = {}
+    for col in df.columns:
+        # Convert each column to a list scalar
+        arr = pa.array(df[col])
+        fields[col] = pa.scalar(arr)
+    
+    # Create a struct scalar from the fields
+    scalar = pa.scalar(fields, type=pa_type)
+    return scalar
 
 
 class NestedExtensionArray(ExtensionArray):
@@ -588,7 +613,7 @@ class NestedExtensionArray(ExtensionArray):
 
     # Adopted from ArrowExtensionArray
     def __setstate__(self, state):
-        state["_chunked_array"] = pa.chunked_array(state["_chunked_array"])
+        """Restore the object's state from the pickled state dictionary"""
         self.__dict__.update(state)
 
     # End of Additional magic methods #
@@ -1007,7 +1032,7 @@ class NestedExtensionArray(ExtensionArray):
         if np.size(value) != len(self):
             raise ValueError("The length of the input array must be equal to the length of the series")
         if isinstance(value, (pa.ChunkedArray, pa.Array)):
-            value = pa.compute.take(value, self.get_list_index())
+            pass
         else:
             value = np.repeat(value, self.list_lengths)
         return self.set_flat_field(field, value, keep_dtype=keep_dtype)
