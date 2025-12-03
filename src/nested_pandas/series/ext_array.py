@@ -554,11 +554,9 @@ class NestedExtensionArray(ExtensionArray):
 
     def __arrow_array__(self, type=None):
         """Convert the extension array to a PyArrow array."""
-        if type is None:
-            return self._chunked_array
-        if isinstance(type, pa.ListType):
-            return self._list_array.cast(type)
-        return self._chunked_array.cast(type)
+        if type is not None:
+            return self._chunked_array.cast(type)
+        return self._chunked_array
 
     def __array__(self, dtype=None):
         """Convert the extension array to a numpy array."""
