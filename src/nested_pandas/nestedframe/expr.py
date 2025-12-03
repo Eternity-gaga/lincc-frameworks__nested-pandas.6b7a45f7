@@ -108,7 +108,6 @@ class _NestResolver(dict):
         return top_nest in self._outer.nested_columns
 
     def __getitem__(self, item):
-        top_nest = item if "." not in item else item.split(".")[0].strip()
         if not super().__contains__(top_nest):
             if top_nest not in self._outer.nested_columns:
                 raise KeyError(f"Unknown nest {top_nest}")
@@ -163,7 +162,6 @@ class _NestedFieldResolver:
             # Assigning these properties directly in order to avoid any complication
             # or interference with the inherited pd.Series constructor.
             result.nest_name = self._nest_name
-            result.flat_nest = self._flat_nest
             return result
         raise AttributeError(f"No attribute {item_name}")
 
