@@ -785,9 +785,10 @@ class NestedExtensionArray(ExtensionArray):
         return offsets.chunk(0) if offsets.num_chunks == 1 else offsets.combine_chunks()
 
     @property
+    @property
     def field_names(self) -> list[str]:
         """Names of the nested columns"""
-        return [field.name for field in self._chunked_array.chunk(0).type]
+        return list(self._pyarrow_dtype.names)
 
     @property
     def list_lengths(self) -> np.ndarray:
