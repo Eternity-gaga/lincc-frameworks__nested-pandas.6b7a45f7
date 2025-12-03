@@ -69,71 +69,49 @@ class NestedFrame(pd.DataFrame):
                 nest_cols.append(column)
         return nest_cols
 
-    def _repr_html_(self) -> str | None:
+    def _repr_html_(self) ->(str | None):
         """Override html representation"""
-
-        # Without nested columns (or empty), just do representation as normal
-        if len(self.nested_columns) == 0 or len(self) == 0:
-            # This mimics pandas behavior
-            if self.shape[0] > pd.get_option("display.max_rows"):
-                return super().to_html(max_rows=pd.get_option("display.min_rows"), show_dimensions=True)
-            else:
-                return super().to_html(max_rows=pd.get_option("display.max_rows"), show_dimensions=True)
-
-        # Nested Column Formatting
-        # first cell shows the nested df header and a preview row
-        def repack_first_cell(chunk):
-            # If the chunk is None, just return None
-            # Means that the column labels will not be shown
-            if chunk is None:
-                return None
-            # Render header separately to keep data aligned
-            output = chunk.head(0).to_html(
-                max_rows=0, max_cols=5, show_dimensions=False, index=False, header=True
-            )
-            # Then add a preview row
-            output += repack_row(chunk)
-            return output
-
-        # remaining cells show only a preview row
-        def repack_row(chunk):
-            # If the chunk is None, just return None
-            if chunk is None:
-                return None
-            return chunk.to_html(max_rows=1, max_cols=5, show_dimensions=True, index=False, header=False)
-
-        # replace index to ensure proper behavior for duplicate index values
-        index_values = self.index
-        html_df = self.reset_index(drop=True)
-
-        # Apply repacking to all nested columns
-        repr = html_df.style.format(
-            {col: repack_first_cell for col in self.nested_columns}, subset=html_df.index[0]
-        )
-        if len(self) > 1:
-            repr = repr.format(
-                {col: repack_row for col in self.nested_columns}, subset=pd.IndexSlice[html_df.index[1] :]
-            )
-
-        # Create a mapping function to retrieve original index
-        def map_true_index(index):
-            return index_values[index]
-
-        repr = repr.format_index(map_true_index, axis=0)
-
-        # Recover some truncation formatting, limited to head truncation
-        if pd.get_option("display.max_rows") is None:
-            return repr.to_html(max_rows=0)
-        elif repr.data.shape[0] > pd.get_option("display.max_rows"):
-            html_repr = repr.to_html(max_rows=pd.get_option("display.min_rows"))
-        else:
-            # when under the max_rows threshold, display all rows (behavior of 0 here)
-            html_repr = repr.to_html(max_rows=0)
-
-        # Manually append dimensionality to a styler output
-        html_repr += f"{repr.data.shape[0]} rows x {repr.data.shape[1]} columns"
-
-        return html_repr
+        if len(self) == 0:
+            return None
+        
+        # Get base columns HTML
+        base_df = self.drop(columns=self.nested_columns, inplace=False)
+        base_html = base_df._repr_html_() or ""
+    
+        # Add nested columns sections
+        nested_html = ""
+        for col in self.nested_columns:
+            nested_series = self[col]
+            nested_fields = nested_series.nest.fields
+        
+            # Create a mini header for the nested column
+            nested_header = f"<h4>Nested Column: {col}</h4>"
+        
+            # Get sample of nested data
+            sample_df = nested_series.nest.to_flat().head(5)
+            sample_html = sample_df._repr_html_() or ""
+        
+            # Add field information
+            fields_info = f"<p>Fields: {', '.join(nested_fields)}</p>"
+        
+            nested_html += f"""
+            <div style="margin-top: 20px; margin-bottom: 20px;">
+                {nested_header}
+                {fields_info}
+                {sample_html}
+            </div>
+            """
+    
+        # Combine base and nested HTML
+        full_html = f"""
+        <div>
+            <h3>Base Columns</h3>
+            {base_html}
+            {nested_html}
+        </div>
+        """
+    
+        return full_html
 
     def _parse_hierarchical_components(self, delimited_path: str, delimiter: str = ".") -> list[str]:
         """
